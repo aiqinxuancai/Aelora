@@ -4,6 +4,11 @@ module.exports=async(page,fixture)=>{
   await status.filter({hasText:/尚未扫描|共 \d+ 部作品/}).waitFor();
   assert.equal(await page.locator('[name=libraryEnabled]').isChecked(),true);
   assert.equal(await page.locator('[name=libraryFetchMetadata]').isChecked(),true);
+  // The ffmpeg download button names the build for this machine; nothing is downloaded here.
+  const download=page.locator('#ffmpeg-download');
+  await page.locator('#ffmpeg-download-note').filter({hasText:/适用于 (Windows x64|Linux (x64|arm64)|macOS (x64|arm64))，来自 (gyan\.dev|ffmpeg\.martin-riedl\.de)/}).waitFor();
+  assert.equal(await download.isEnabled(),true);
+  assert.match(await page.locator('[name=libraryFfmpegPath]').getAttribute('placeholder'),/下载的版本/);
   await page.locator('[name=libraryScanIntervalMinutes]').fill('30');
   await page.locator('[name=libraryBangumiApiUrl]').fill(fixture+'/bgm');
   // Scanning saves the form first, like the other test buttons.

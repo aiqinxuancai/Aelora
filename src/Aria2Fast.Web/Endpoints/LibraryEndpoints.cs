@@ -57,12 +57,15 @@ public static class LibraryEndpoints
         api.MapDelete("/library/episodes/{id}/number", (string id, LibraryService library, CancellationToken ct) => library.ResetNumbers(null, id, ct));
 
         // Optional ffmpeg: media details, embedded subtitles and HLS remux / transcode sessions.
-        api.MapGet("/library/ffmpeg", async (bool? refresh, FfmpegService ffmpeg, Infrastructure.StateStore store, CancellationToken ct) =>
+        api.MapGet("/library/ffmpeg", async (bool? refresh, FfmpegService ffmpeg, FfmpegDownloader downloader, Infrastructure.StateStore store, CancellationToken ct) =>
         {
             var status = await ffmpeg.Status(ct, refresh == true);
-            return new { status.Available, status.Ffmpeg, status.Ffprobe, status.Version, status.Encoders, status.Error, enabled = store.Read().Settings.Library.Transcoding };
+            return new { status.Available, status.Ffmpeg, status.Ffprobe, status.Version, status.Encoders, status.Error, enabled = store.Read().Settings.Library.Transcoding, download = downloader.Info() };
         });
         api.MapPost("/library/ffmpeg/test", (EncoderRequest input, FfmpegService ffmpeg, CancellationToken ct) => ffmpeg.Test(input.Encoder, ct));
+        // Static builds for this system, downloaded in the background into the data folder; the page polls the progress.
+        api.MapPost("/library/ffmpeg/download", (FfmpegDownloader downloader) => downloader.Start());
+        api.MapGet("/library/ffmpeg/download", (FfmpegDownloader downloader) => downloader.Status);
         api.MapGet("/library/episodes/{id}/media", async (string id, MediaAnalyzer media, FfmpegService ffmpeg, Infrastructure.StateStore store, CancellationToken ct) =>
         {
             var settings = store.Read().Settings.Library;

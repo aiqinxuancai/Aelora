@@ -761,6 +761,11 @@ def check_transcoding(api, data):
     import media_fixtures
     found = media_fixtures.tools()
     config = api('/state')['settings']
+    # The download button's details: a build for this machine, saved in the data folder; nothing is downloaded here.
+    download = api('/library/ffmpeg')['download']
+    assert download['supported'] and download['site'] in ('gyan.dev', 'ffmpeg.martin-riedl.de'), download
+    assert download['folder'] == str(Path(data) / 'ffmpeg') and download['status']['state'] == 'idle', download
+    assert api('/library/ffmpeg/download')['state'] == 'idle'
     if not found:
         assert api('/library/ffmpeg')['available'] is False
         print('SKIP media transcoding: ffmpeg / ffprobe not found (set TEST_FFMPEG to their folder)')

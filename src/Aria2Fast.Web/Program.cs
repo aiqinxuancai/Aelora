@@ -47,6 +47,7 @@ builder.Services.AddSingleton<PlaybackStore>();
 builder.Services.AddSingleton<MediaLinks>();
 builder.Services.AddSingleton<PlaybackService>();
 builder.Services.AddSingleton<FfmpegService>();
+builder.Services.AddSingleton<FfmpegDownloader>();
 builder.Services.AddSingleton<MediaAnalyzer>();
 builder.Services.AddSingleton<NfoWriter>();
 builder.Services.AddSingleton<HlsService>();

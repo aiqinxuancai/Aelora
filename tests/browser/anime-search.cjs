@@ -59,7 +59,10 @@ module.exports=async function verifyAnimeSearch(page,fixture){
   assert.match(await nyaa.locator('.finder-meta').textContent(),/1\.4 GB.*做种 120 · 下载 8/);
   assert.equal(await nyaa.locator('a[target=_blank]').getAttribute('rel'),'noopener noreferrer');
   const dmhy=page.locator('.finder-row',{has:page.locator('.finder-badge',{hasText:'动漫花园'})});
-  assert.equal(await dmhy.locator('.finder-meta span').first().textContent(),'—','Unknown sizes are not shown as 0 B');
+  assert.equal(await dmhy.locator('.finder-meta span:not(.finder-badge)').first().textContent(),'—','Unknown sizes are not shown as 0 B');
+  const titleEdges=await page.locator('.finder-title').evaluateAll(items=>items.map(x=>Math.round(x.getBoundingClientRect().left)));
+  assert.equal(new Set(titleEdges).size,1,'Titles line up: the source tag sits in the line below');
+  assert.equal(await page.locator('.finder-title .finder-badge').count(),0);
 
   await page.locator('#finder-source').selectOption('nyaa');
   assert.equal(await page.locator('#finder-category').isVisible(),true);

@@ -1,6 +1,6 @@
 import {desktopSettings,bindDesktopSettings} from './desktop-settings.js';
 import {localTuning,tuningOptions,bindLocalTuning} from './local-tuning.js';
-import {$,esc,state,api,toast,run,modal,closeModal,heading,field,check,bindForm,refreshConfig,formData,time} from './core.js';
+import {$,esc,state,api,toast,run,modal,closeModal,heading,field,check,bindForm,refreshConfig,formData,time,bytes} from './core.js';
 
 export async function settings(){
   await refreshConfig();const s=state.config.settings;const auth=state.config.auth||{passwordRequired:false,managedByEnv:false};
@@ -51,9 +51,35 @@ export async function settings(){
   api('/library/status').then(showLibrary).catch(error=>{const el=$('#library-status');if(el)el.textContent='媒体库状态读取失败：'+error.message;});
   $('#add-folder').onclick=()=>{$('#library-folders').insertAdjacentHTML('beforeend',folderRow());$('#library-folders .folder-row:last-child .folder-path').focus();};
   $('#library-folders').onclick=e=>{const b=e.target.closest('[data-remove-folder]');if(b)b.closest('.folder-row').remove();};
-  const showFfmpeg=r=>{const el=$('#ffmpeg-status');if(el)el.textContent=ffmpegStatus(r);};
+  let ffmpegInfo=null,following=false;
+  const showFfmpeg=r=>{
+    ffmpegInfo=r;const el=$('#ffmpeg-status');if(el)el.textContent=ffmpegStatus(r);
+    const d=r.download,button=$('#ffmpeg-download'),note=$('#ffmpeg-download-note');
+    if(!d||!button)return;
+    button.disabled=!d.supported||d.status.state==='running';
+    note.textContent=d.supported?'适用于 '+d.platform+'，来自 '+d.site+'，约 '+bytes(d.approximateBytes)+'，保存到 '+d.folder:'当前系统没有可自动下载的版本，请手动安装';
+    if(d.status.state==='running')followDownload();
+  };
+  // The download runs on the server; follow its progress until it ends, also when the page is opened again meanwhile.
+  const followDownload=async()=>{
+    if(following)return;following=true;
+    try{
+      for(let s=await api('/library/ffmpeg/download');;s=await api('/library/ffmpeg/download')){
+        const el=$('#ffmpeg-status');if(!el?.isConnected)return;
+        if(s.state!=='running'){if(s.message)toast(s.message,s.state==='failed');showFfmpeg(await api('/library/ffmpeg?refresh=true'));if(s.state==='failed')el.textContent=s.message;return;}
+        el.textContent=s.message+(s.total?'：'+bytes(s.received)+' / '+bytes(s.total)+'（'+Math.floor(s.received*100/s.total)+'%）':s.received?'：'+bytes(s.received):'');
+        await new Promise(resolve=>setTimeout(resolve,1000));
+      }
+    }finally{following=false;}
+  };
   api('/library/ffmpeg').then(showFfmpeg).catch(error=>{const el=$('#ffmpeg-status');if(el)el.textContent='ffmpeg 状态读取失败：'+error.message;});
   $('#ffmpeg-detect').onclick=e=>run(async()=>{await save();const r=await api('/library/ffmpeg?refresh=true');showFfmpeg(r);toast(r.available?'已找到 ffmpeg':r.error,!r.available);},e.currentTarget);
+  $('#ffmpeg-download').onclick=e=>run(async()=>{
+    const r=ffmpegInfo;
+    if(r?.available&&!r.ffmpeg.startsWith(r.download.folder)&&!confirm('已找到 ffmpeg：'+r.ffmpeg+'\n下载的版本会优先使用，硬件编码支持可能不同。仍要下载吗？'))return;
+    await api('/library/ffmpeg/download','POST');
+    await followDownload();
+  },e.currentTarget);
   $('#ffmpeg-test').onclick=e=>run(async()=>{await save();const r=await api('/library/ffmpeg/test','POST',{encoder:$('[name=libraryVideoEncoder]').value});toast('编码器可用 · 2 秒测试画面用时 '+r.seconds+' 秒');},e.currentTarget);
   $('#library-scan').onclick=e=>run(async()=>{await save();const r=await api('/library/scan','POST');showLibrary(r);toast('扫描完成 · '+r.series+' 部作品，'+r.episodes+' 个视频'+(r.fetchMetadata?'；海报与简介将在后台获取':''));},e.currentTarget);
   $('#oss-upload').onclick=e=>run(async()=>{if(!confirm('用当前订阅覆盖 OSS 中的备份对象？'))return;await save();await api('/backup/oss/upload','POST');toast('已上传 OSS');},e.target);
@@ -107,13 +133,13 @@ function librarySection(s){
     '<div class="settings-group"><h4>媒体目录</h4><div id="library-folders" class="folder-list">'+(l.folders||[]).map(folderRow).join('')+'</div><button type="button" id="add-folder" class="compact">＋ 添加目录</button>'+
     '<p class="hint">每个目录选择一个类别：番剧优先匹配 Bangumi，剧集和电影在填写 TMDB API Key 后优先匹配 TMDB。相对路径（以及留空）位于「本地下载目录」之内，例如默认的 tvshows、movies 在 Docker 中就是 /downloads/tvshows、/downloads/movies；也可以填写绝对路径添加其他位置的视频。位于另一个目录之内的目录按自己的类别整理。</p>'+
     check('常规匹配找不到时，自动用 AI 刮削（每部作品一次，需要配置 AI 接口）','libraryAiScrape',l.aiScrape??true)+check('把刮削到的资料写入媒体目录（NFO 与海报，Jellyfin / Emby / Kodi 可直接读取）','libraryWriteNfo',l.writeNfo??true)+'</div>'+
-    '<div class="settings-group"><h4>转码（ffmpeg，可选）</h4><div class="form-grid">'+check('浏览器放不了时，用 ffmpeg 转封装或转码','libraryTranscoding',l.transcoding??true)+field('ffmpeg 位置','libraryFfmpegPath',l.ffmpegPath||'','text','placeholder="留空自动查找（程序目录、PATH）"')+
+    '<div class="settings-group"><h4>转码（ffmpeg，可选）</h4><div class="form-grid">'+check('浏览器放不了时，用 ffmpeg 转封装或转码','libraryTranscoding',l.transcoding??true)+field('ffmpeg 位置','libraryFfmpegPath',l.ffmpegPath||'','text','placeholder="留空自动查找（下载的版本、程序目录、PATH）"')+
     '<label>视频编码器<select name="libraryVideoEncoder">'+ENCODERS.map(([v,n])=>'<option value="'+v+'"'+((l.videoEncoder||'libx264')===v?' selected':'')+'>'+n+'</option>').join('')+'</select></label>'+
     '<label>转码分辨率上限<select name="libraryMaxHeight">'+[[1080,'1080p'],[720,'720p'],[480,'480p'],[1440,'1440p'],[2160,'2160p'],[0,'不限制（保持原始）']].map(([v,n])=>'<option value="'+v+'"'+((l.maxHeight??1080)===v?' selected':'')+'>'+n+'</option>').join('')+'</select></label>'+
     field('同时转码的视频数','libraryMaxTranscodes',l.maxTranscodes||2,'number','min="1" max="8"')+field('VAAPI 设备（Linux）','libraryVaapiDevice',l.vaapiDevice||'/dev/dri/renderD128','text')+'</div>'+
-    '<div class="backup-actions" style="margin-top:12px"><button type="button" id="ffmpeg-detect" class="secondary-action"><span>🔍</span><div><strong>检测 ffmpeg</strong><small>保存设置并查找 ffmpeg 与 ffprobe</small></div></button><button type="button" id="ffmpeg-test" class="secondary-action"><span>⚡</span><div><strong>测试编码器</strong><small>用所选编码器转码 2 秒测试画面</small></div></button></div>'+
+    '<div class="backup-actions" style="margin-top:12px"><button type="button" id="ffmpeg-detect" class="secondary-action"><span>🔍</span><div><strong>检测 ffmpeg</strong><small>保存设置并查找 ffmpeg 与 ffprobe</small></div></button><button type="button" id="ffmpeg-test" class="secondary-action"><span>⚡</span><div><strong>测试编码器</strong><small>用所选编码器转码 2 秒测试画面</small></div></button><button type="button" id="ffmpeg-download" class="secondary-action" disabled><span>⬇</span><div><strong>下载 ffmpeg</strong><small id="ffmpeg-download-note">正在读取适合本机的版本…</small></div></button></div>'+
     '<p id="ffmpeg-status" class="hint" role="status" aria-live="polite">正在检测 ffmpeg…</p>'+
-    '<p class="hint">播放时先判断浏览器能否直接播放；不能时，画面编码浏览器支持就只转封装（几乎不占 CPU），否则转码为 H.264。没有 ffmpeg 时只能直接播放原文件或用外部播放器。硬件编码器需要对应的显卡驱动，Docker 中还要映射 /dev/dri 等设备。</p></div></section>';
+    '<p class="hint">播放时先判断浏览器能否直接播放；不能时，画面编码浏览器支持就只转封装（几乎不占 CPU），否则转码为 H.264。没有 ffmpeg 时只能直接播放原文件或用外部播放器，也可以点「下载 ffmpeg」自动下载适合本机系统和处理器的静态版本（校验 SHA256 后保存到数据目录，Docker 中更新镜像后仍然保留）。硬件编码器需要对应的显卡驱动，Docker 中还要映射 /dev/dri 等设备；需要 VAAPI 时建议使用带 ffmpeg 的镜像。</p></div></section>';
 }
 const CATEGORIES=[['Anime','番剧'],['Series','剧集'],['Movie','电影']];
 function folderRow(f={id:'',path:'',category:'Anime'}){
@@ -121,7 +147,7 @@ function folderRow(f={id:'',path:'',category:'Anime'}){
 }
 const folderSettings=()=>[...document.querySelectorAll('#library-folders .folder-row')].map(r=>({id:r.dataset.folder,path:r.querySelector('.folder-path').value.trim(),category:r.querySelector('.folder-category').value}));
 const ENCODERS=[['libx264','x264 软件编码（兼容性最好）'],['h264_nvenc','NVIDIA NVENC'],['h264_qsv','Intel Quick Sync（QSV）'],['h264_vaapi','VAAPI（Linux 核显 / AMD）'],['h264_videotoolbox','Apple VideoToolbox'],['h264_amf','AMD AMF（Windows）']];
-const ffmpegStatus=r=>r.available?'已找到 '+r.version+' · 可用编码器：'+(r.encoders.length?r.encoders.join('、'):'无 H.264 编码器')+(r.enabled?'':' · 转码已关闭'):(r.error||'没有找到 ffmpeg');
+const ffmpegStatus=r=>r.available?'已找到 '+r.version+'（'+r.ffmpeg+'）· 可用编码器：'+(r.encoders.length?r.encoders.join('、'):'无 H.264 编码器')+(r.enabled?'':' · 转码已关闭'):(r.error||'没有找到 ffmpeg');
 const libraryStatus=r=>!r.enabled?'媒体库已关闭':r.scanning?'正在扫描…':!r.lastScan?'尚未扫描':'共 '+r.series+' 部作品、'+r.episodes+' 个视频 · 已匹配 '+r.matched+(r.pending?' · 待获取 '+r.pending:'')+(r.unmatched?' · 未找到 '+r.unmatched:'')+(r.failed?' · 获取失败 '+r.failed:'')+' · 上次扫描 '+time(r.lastScan)+(r.warning?' · '+r.warning:'');
 const mikanStatus=r=>!r.sites.length?'尚未检测':'<ul class="mikan-site-list">'+r.sites.map(x=>'<li class="'+(x.available?'ok':'failed')+'"><span class="mikan-site-url">'+esc(x.url)+'</span>'+(x.url===r.active&&x.available?'<span class="badge success">使用中</span>':'')+'<small>'+(x.available?'可访问 · '+x.elapsedMs+' ms':esc(x.error||'不可访问'))+'</small></li>').join('')+'</ul>'+(r.sites.some(x=>x.available)?'':'<p class="hint error">所有站点都无法访问，请检查网络代理。</p>');
 const torznabSummary=r=>'连接成功'+(r.title?' · '+r.title:'')+' · '+r.categories+' 个分类'+(r.anime?' · 含动漫分类':'')+(r.searchAvailable?'':' · 未开启搜索')+' · '+r.elapsedMs+' ms';

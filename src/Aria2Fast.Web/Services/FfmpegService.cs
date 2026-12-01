@@ -7,8 +7,9 @@ using Aria2Fast.Web.Infrastructure;
 namespace Aria2Fast.Web.Services;
 
 /// <summary>
-/// Optional ffmpeg / ffprobe for remuxing and transcoding. Not bundled: found from the configured path, the
-/// application folder or PATH. Without them the media library plays files directly, as before.
+/// Optional ffmpeg / ffprobe for remuxing and transcoding. Not bundled: found from the configured path, the copy downloaded
+/// from the settings page (<see cref="FfmpegDownloader"/>), the application folder or PATH. Without them the media library
+/// plays files directly, as before.
 /// </summary>
 public sealed class FfmpegService(StateStore store)
 {
@@ -27,7 +28,7 @@ public sealed class FfmpegService(StateStore store)
         await gate.WaitAsync(ct);
         try
         {
-            var status = await Detect(configured, ct);
+            var status = await Detect(configured, Path.Combine(store.DataDirectory, "ffmpeg"), ct);
             cached = (configured, status, DateTimeOffset.UtcNow);
             return status;
         }
@@ -42,11 +43,11 @@ public sealed class FfmpegService(StateStore store)
         return status.Available ? status : null;
     }
 
-    private static async Task<FfmpegStatus> Detect(string configured, CancellationToken ct)
+    private static async Task<FfmpegStatus> Detect(string configured, string downloaded, CancellationToken ct)
     {
-        var (ffmpeg, ffprobe) = Locate(configured, AppContext.BaseDirectory, Environment.GetEnvironmentVariable("PATH"));
+        var (ffmpeg, ffprobe) = Locate(configured, AppContext.BaseDirectory, Environment.GetEnvironmentVariable("PATH"), downloaded);
         if (ffmpeg == null || ffprobe == null)
-            return new(false, "", "", "", [], configured.Length > 0 ? "设置的位置没有同时找到 ffmpeg 和 ffprobe" : "没有找到 ffmpeg 和 ffprobe：请安装后加入 PATH，或在设置中填写所在位置");
+            return new(false, "", "", "", [], configured.Length > 0 ? "设置的位置没有同时找到 ffmpeg 和 ffprobe" : "没有找到 ffmpeg 和 ffprobe：可点「下载 ffmpeg」自动下载，或安装后加入 PATH、在设置中填写所在位置");
         try
         {
             var version = await Run(ffmpeg, ["-hide_banner", "-version"], ct, TimeSpan.FromSeconds(15));
@@ -64,8 +65,11 @@ public sealed class FfmpegService(StateStore store)
     public static List<string> AvailableEncoders(string listing) =>
         Encoders.Where(e => Regex.IsMatch(listing, @"^\s*V\S*\s+" + Regex.Escape(e) + @"\s", RegexOptions.Multiline)).ToList();
 
-    /// <summary>The configured file or folder, else beside the application, else PATH (plus the usual Homebrew and /usr/local folders).</summary>
-    public static (string? Ffmpeg, string? Ffprobe) Locate(string configured, string applicationDirectory, string? pathVariable)
+    /// <summary>
+    /// The configured file or folder; else the downloaded copy (the user asked for it explicitly), beside the application,
+    /// then PATH (plus the usual Homebrew and /usr/local folders).
+    /// </summary>
+    public static (string? Ffmpeg, string? Ffprobe) Locate(string configured, string applicationDirectory, string? pathVariable, string? downloaded = null)
     {
         var exe = OperatingSystem.IsWindows() ? ".exe" : "";
         IEnumerable<string> folders;
@@ -73,7 +77,7 @@ public sealed class FfmpegService(StateStore store)
             folders = [File.Exists(configured) ? Path.GetDirectoryName(Path.GetFullPath(configured))! : configured];
         else
         {
-            folders = new[] { Path.Combine(applicationDirectory, "ffmpeg"), Path.Combine(applicationDirectory, "ffmpeg", "bin"), applicationDirectory }
+            folders = new[] { downloaded, Path.Combine(applicationDirectory, "ffmpeg"), Path.Combine(applicationDirectory, "ffmpeg", "bin"), applicationDirectory }.OfType<string>()
                 .Concat((pathVariable ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(p => p.Trim('"')));
             if (!OperatingSystem.IsWindows()) folders = folders.Concat(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]);
         }

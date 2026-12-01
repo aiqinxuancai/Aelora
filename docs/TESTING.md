@@ -1,5 +1,15 @@
 # 实际测试记录
 
+## 2026-12-01 自动下载 ffmpeg、资源搜索来源标签位置
+
+- 设置页「转码」新增「下载 ffmpeg」：Windows 用 gyan.dev release essentials（ffmpeg.org 链接的版本），优先从 gyan 的 GitHub 发布下载，失败时改从 gyan.dev；Linux / macOS（x64、arm64）用 ffmpeg.martin-riedl.de 的静态构建。都按公布的 SHA256 校验后保存到数据目录的 `ffmpeg` 文件夹；未填写「ffmpeg 位置」时优先使用。资源搜索的来源标签从标题前移到第二行开头，标题左对齐。
+- 113 项核心测试通过（新增 5 项）：从 GitHub 发布中选出 essentials zip 及其摘要（没有摘要、非 HTTPS、同名的 .7z / .sha256 都不选）、各系统与处理器对应的下载地址（Windows on Arm 用 x64，32 位 ARM / x86 / 其他系统不提供）、两种校验文件格式、只从压缩包顶层或 bin 文件夹取程序（文档目录里的同名文件、`../` 路径都不会被取用）、查找顺序（设置的位置 → 下载的版本 → 程序目录 → PATH）。
+- `python tests/integration.py` 通过：`/api/library/ffmpeg` 返回本机可下载的版本、来源和保存位置，下载状态为空闲；测试中不实际下载。
+- `node tests/browser/smoke.cjs` 通过：搜索结果所有标题左边缘一致、标题内不再有来源标签；设置页下载按钮显示本机对应的版本与来源。另截图检查了搜索结果与转码设置。
+- 下载来源的核实：gyan.dev 的稳定地址重定向到 `ffmpeg-9.1-essentials_build.zip`（119 MB，旁边有 `.sha256`），压缩包内为 `…/bin/ffmpeg.exe`、`ffprobe.exe`（只读取压缩包末尾的目录确认）；martin-riedl 的 Linux / macOS 地址都返回 9.1 的 zip（约 30 MB）且实际文件旁有 `.sha256`；下载 macOS arm64 的 ffprobe 核对：校验值一致、为带代码签名的 arm64 程序、权限 755。
+- Windows 实测（本机、未设代理）：直接从 gyan.dev 下载只有约 24 KB/s（119 MB 需约 1.5 小时，两次尝试都没等到完成），同一文件从 gyan 的 GitHub 发布约 1.1 MB/s，于是改为优先 GitHub。改后端到端：14 秒下载 119 MB，按 GitHub 摘要校验通过，安装 `ffmpeg.exe` / `ffprobe.exe` 到数据目录，检测到 9.1（可用 libx264、h264_nvenc、h264_qsv、h264_vaapi、h264_amf），libx264 测试编码 0.23 秒；下载进行中再次点击不会重复下载。martin-riedl 实测约 360 KB/s。
+- 未验证：Linux 与 macOS 上实际下载后运行（只核实了来源、格式、校验与签名）；GitHub 不可用时改从 gyan.dev 的切换（gyan.dev 的地址、重定向和 `.sha256` 已单独核实）。
+
 ## 2026-12-01 Mikan 站点只在后台检测
 
 - 站点检测改为只在后台进行：服务启动时（作为第一个后台服务，先于订阅检查与媒体库扫描）、保存了不同的站点或网络代理时、在设置页点「重新检测」时。请求不再触发检测，连接失败也不再重新检测并重试；检测进行中时请求等待其结果。

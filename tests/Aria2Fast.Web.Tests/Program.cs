@@ -187,6 +187,7 @@ passed += AnimeSourcesTests.Run();
 passed += LibraryTests.Run();
 passed += PlaybackTests.Run();
 passed += MediaTests.Run();
+passed += FfmpegDownloadTests.Run();
 passed += await CategoryTests.Run();
 passed += await EnrichTests.Run();
 passed += await AiResearchTests.Run();
