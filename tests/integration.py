@@ -526,11 +526,57 @@ def check_subscription_files_after_restart(api, fixture, data):
     replaced = paths.pop()
     replaced.write_bytes(b'a replacement at the same path')
     assert {Path(f['path']) for f in api(endpoint + '/files')['files']} == set(paths)
-    assert api(endpoint + '?deleteFiles=true', 'DELETE') == {'deleted': len(paths), 'failed': []}
-    assert not any(p.exists() for p in paths) and all(p.exists() for p in [*kept, replaced])
+    legacy = replaced.with_name('legacy.mkv')
+    legacy.write_bytes(b'old file with no task')
+    browse = api(endpoint + '/files/browse')
+    choices = {f['path']: f for f in browse['files']}
+    assert not any(p.name in choices for p in kept), choices
+    chosen = {'root': browse['root'], 'files': [choices[legacy.name], choices[paths[0].name]], 'deleteFiles': True}
+    assert api(endpoint + '/delete', 'POST', chosen) == {'deleted': len(paths) + 1, 'failed': []}
+    assert not any(p.exists() for p in [*paths, legacy]) and all(p.exists() for p in [*kept, replaced])
     api('/subscriptions/' + other['id'], 'DELETE')
     api('/settings', 'PUT', settings)
     print('PASS subscription files after aria2 restart with a relative custom directory and media library disabled')
+
+
+def check_legacy_subscription_files(api, fixture, data):
+    """Without a GID or library origin, the dialog can browse and delete only the files explicitly selected."""
+    root = Path(data) / 'old-subscription-downloads'
+    folder = root / '旧作品' / 'Season 2'
+    folder.mkdir(parents=True)
+    episode = folder / '旧剧集.mkv'
+    subtitle = folder / '旧剧集.chs.ass'
+    unrelated = folder / '另一订阅.mkv'
+    partial = folder / '下载中.mkv'
+    control = partial.with_suffix('.mkv.aria2')
+    for file in (episode, subtitle, unrelated, partial, control):
+        file.write_bytes(b'fixture')
+    sub = api('/subscriptions', 'POST', {
+        'name': '没有来源记录的旧订阅', 'url': fixture + '/feed?legacy=1', 'nodeId': 'local', 'enabled': False,
+        'directory': root.name, 'namePath': '旧作品', 'season': 2,
+        'history': [{'key': 'old', 'title': '旧剧集', 'url': fixture + '/expired.torrent',
+                     'time': '2024-01-01T00:00:00Z', 'skipped': True}]
+    })
+    endpoint = '/subscriptions/' + sub['id']
+    assert api(endpoint + '/files')['files'] == []
+    browse = api(endpoint + '/files/browse')
+    assert Path(browse['directory']) == folder and browse['parent'] == '旧作品', browse
+    assert browse['files'][0]['name'] == episode.name and browse['files'][0]['matchesHistory'], browse
+    assert {f['name'] for f in browse['files']} == {episode.name, subtitle.name, unrelated.name}, browse
+    up = api(endpoint + '/files/browse?directory=' + parse.quote(browse['parent']))
+    assert up['parent'] == '' and up['folders'][0]['path'] == '旧作品/Season 2', up
+    api(endpoint + '/files/browse?directory=../', expected=400)
+    choice = browse['files'][0]
+    api(endpoint + '/delete', 'POST', {'root': browse['root'], 'files': [{**choice, 'path': '../state.json'}]}, expected=400)
+    episode.write_bytes(b'file changed after it appeared in the preview')
+    api(endpoint + '/delete', 'POST', {'root': browse['root'], 'files': [choice]}, expected=400)
+    assert any(s['id'] == sub['id'] for s in api('/subscriptions')) and episode.is_file()
+    browse = api(endpoint + '/files/browse')
+    chosen = [f for f in browse['files'] if f['name'] in (episode.name, subtitle.name)]
+    assert api(endpoint + '/delete', 'POST', {'root': browse['root'], 'files': chosen}) == {'deleted': 2, 'failed': []}
+    assert not episode.exists() and not subtitle.exists() and all(p.is_file() for p in (unrelated, partial, control))
+    assert all(s['id'] != sub['id'] for s in api('/subscriptions'))
+    print('PASS legacy subscription files are selectable without task records, with scope and stale-file checks')
 
 
 def check_anime_sources(api, fixture, node):
@@ -1159,6 +1205,7 @@ def main():
             assert any(r['gid']=='status-paused' and r['removed'] for r in results)
             assert 'status-paused' not in TASKS and 'status-active' in TASKS
         check_subscription_names(api, fixture, node)
+        check_legacy_subscription_files(api, fixture, data)
         if args.real_aria:
             check_subscription_files(api, fixture, data)
             check_subscription_files_after_restart(api, fixture, data)

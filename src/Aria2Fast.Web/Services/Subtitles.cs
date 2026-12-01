@@ -18,6 +18,8 @@ public static partial class Subtitles
 
     static Subtitles() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
+    internal static bool IsSubtitle(string path) => Extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// Subtitles named after the video ("Ep01.sc.ass" for "Ep01.mkv") in its folder or a Subs folder beside it.
     /// Fansubs sometimes drop the video's quality tags from the name; then a subtitle of the same work and episode counts.
@@ -36,7 +38,7 @@ public static partial class Subtitles
                 files.AddRange(Directory.EnumerateFiles(folder, "*", options));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
-        var subtitles = files.Where(f => Extensions.Contains(Path.GetExtension(f).ToLowerInvariant())).Order(StringComparer.Ordinal).ToList();
+        var subtitles = files.Where(IsSubtitle).Order(StringComparer.Ordinal).ToList();
         var found = subtitles.Select(f => (File: f, Suffix: Suffix(Path.GetFileNameWithoutExtension(f), stem))).Where(x => x.Suffix != null).ToList();
         if (found.Count == 0 && number != null)
         {

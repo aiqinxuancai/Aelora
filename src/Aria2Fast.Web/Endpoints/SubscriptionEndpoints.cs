@@ -51,7 +51,14 @@ public static class SubscriptionEndpoints
             return input;
         });
         api.MapGet("/subscriptions/{id}/files", (string id, SubscriptionFiles files, CancellationToken ct) => files.List(id, ct));
-        api.MapDelete("/subscriptions/{id}", (string id, bool? deleteFiles, SubscriptionFiles files, CancellationToken ct) => files.Delete(id, deleteFiles ?? false, ct));
+        api.MapGet("/subscriptions/{id}/files/browse", (string id, string? directory, SubscriptionFileBrowser files, CancellationToken ct) => files.Browse(id, directory, ct));
+        api.MapDelete("/subscriptions/{id}", (string id, bool? deleteFiles, SubscriptionFiles files, CancellationToken ct) =>
+            files.Delete(id, deleteFiles ?? false, null, [], ct));
+        api.MapPost("/subscriptions/{id}/delete", (string id, SelectedFiles input, SubscriptionFiles files, CancellationToken ct) =>
+        {
+            if (input.Files is not { Length: > 0 }) throw new ArgumentException("请选择要删除的文件");
+            return files.Delete(id, input.DeleteFiles, input.Root, input.Files, ct);
+        });
         api.MapPost("/subscriptions/check", (CheckRequest input, SubscriptionService service, CancellationToken ct) => service.Check(input.Id, ct));
         api.MapPost("/subscriptions/{id}/redownload", (string id, SubscriptionService service, CancellationToken ct) => service.Check(id, ct, redownload: true));
         api.MapPost("/subscriptions/preview", async (PreviewRequest input, FeedService feeds, CancellationToken ct) =>
@@ -62,5 +69,6 @@ public static class SubscriptionEndpoints
         });
     }
     public sealed record CheckRequest(string? Id);
+    public sealed record SelectedFiles(string? Root, LocalSubscriptionFile[]? Files, bool DeleteFiles = false);
     public sealed record PreviewRequest(string Url, string? Filter, bool IsFilterRegex, string? ExcludeFilter = null, bool? IsExcludeFilterRegex = null);
 }

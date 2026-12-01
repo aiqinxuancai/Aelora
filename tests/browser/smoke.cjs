@@ -150,7 +150,7 @@ const root = path.resolve(__dirname, '../..');
     await page.locator('#feed-preview [data-confirm]').click();
     assert.equal((await (await checked).json()).submitted,1);
     await page.locator('.sub-card').filter({hasText:'立即下载测试'}).waitFor();
-    await require('./subscription-manage.cjs')(page,info.fixture);
+    await require('./subscription-manage.cjs')(page,info.fixture,info.data);
     await page.locator('nav a[data-page=anime]').click();
     await page.locator('.anime-card').first().waitFor();
     await page.locator('.hot.purple').waitFor();

@@ -1,7 +1,9 @@
 const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
 
 // Subscription posters, names from the feed, the delete dialog, and the Mikan site list with the floating save bar.
-module.exports=async function verifySubscriptionManagement(page,fixture){
+module.exports=async function verifySubscriptionManagement(page,fixture,data){
   const create=body=>page.evaluate(async body=>{
     const r=await fetch('/api/subscriptions',{method:'POST',headers:{'Content-Type':'application/json','X-Aria2Fast':'1'},body:JSON.stringify(body)});
     if(!r.ok)throw new Error(await r.text());
@@ -9,7 +11,18 @@ module.exports=async function verifySubscriptionManagement(page,fixture){
   },body);
   const linked=await create({name:'海报订阅',url:fixture+'/RSS/Bangumi?bangumiId=123&subgroupid=1',nodeId:'fixture',enabled:false});
   const missing=await create({name:'无海报订阅',url:fixture+'/RSS/Bangumi?bangumiId=999999',nodeId:'fixture',enabled:false});
-  const local=await create({name:'本机订阅',url:fixture+'/feed?local=1',nodeId:'local',enabled:false});
+  const legacy=path.join(data,'browser-legacy');
+  const season=path.join(legacy,'旧文件');
+  const nested=path.join(season,'另一目录');
+  fs.mkdirSync(nested,{recursive:true});
+  const episode=path.join(season,'旧剧集.mkv');
+  const extra=path.join(season,'片尾.MP4');
+  const subtitle=path.join(season,'旧剧集.ASS');
+  const metadata=path.join(season,'旧剧集.nfo');
+  const parentFile=path.join(legacy,'上一层的剧集.mkv');
+  const unrelated=path.join(nested,'另一订阅.mkv');
+  for(const file of [episode,extra,subtitle,metadata,parentFile,unrelated])fs.writeFileSync(file,'legacy download');
+  const local=await create({name:'本机订阅',url:fixture+'/feed?local=1',nodeId:'local',enabled:false,directory:legacy});
 
   // Already on this page: reload to list the subscriptions created above.
   await page.locator('nav a[data-page=subscriptions]').click();
@@ -45,9 +58,46 @@ module.exports=async function verifySubscriptionManagement(page,fixture){
   await remove(local.id);
   await page.locator('#delete-files-summary').filter({hasText:'没有找到'}).waitFor();
   assert.equal(await page.locator('#delete-sub-form [name=deleteFiles]').isDisabled(),true);
+  const browser=page.locator('#legacy-subscription-files');
+  const choose=label=>browser.getByRole('button',{name:label,exact:true});
+  const checked=browser.locator('[data-legacy-file]:checked');
+  const picked=page.locator('#selected-subscription-files summary');
+  await choose('全选文件').click();
+  assert.equal(await checked.count(),1);
+  await browser.getByRole('button',{name:'旧文件 /'}).click();
+  const old=browser.getByRole('checkbox',{name:/旧剧集\.mkv/});
+  await old.waitFor();
+  assert.equal(await old.isChecked(),false);
+  await choose('全选文件').click();
+  assert.equal(await checked.count(),4);
+  await picked.filter({hasText:'已勾选 5 个旧文件'}).waitFor();
+  await choose('仅选视频').click();
+  assert.equal(await checked.count(),2);
+  assert.equal(await old.isChecked(),true);
+  await choose('仅选字幕').click();
+  assert.equal(await checked.count(),1);
+  assert.equal(await browser.getByRole('checkbox',{name:/旧剧集\.ASS/}).isChecked(),true);
+  await choose('清空本目录选择').click();
+  assert.equal(await checked.count(),0);
+  await picked.filter({hasText:'已勾选 1 个旧文件'}).waitFor();
+  await browser.getByRole('button',{name:'上一级'}).click();
+  await browser.getByRole('checkbox',{name:/上一层的剧集/}).waitFor();
+  assert.equal(await checked.count(),1);
+  await page.locator('#cancel-delete-sub').click();
+  assert(fs.existsSync(episode) && fs.existsSync(parentFile));
+  await page.setViewportSize({width:390,height:844});
+  await remove(local.id);
+  await browser.getByRole('button',{name:'旧文件 /'}).click();
+  await old.waitFor();
+  assert.equal(await old.isChecked(),false);
+  await choose('仅选视频').click();
+  assert.equal(await browser.evaluate(element=>element.scrollWidth<=element.clientWidth+1),true);
   await page.locator('#delete-sub-form [type=submit]').click();
-  await page.locator('.toast').filter({hasText:'订阅已删除'}).waitFor();
+  await page.locator('.toast').filter({hasText:'已删除订阅和 2 个文件'}).waitFor();
+  assert(!fs.existsSync(episode) && !fs.existsSync(extra));
+  assert([subtitle,metadata,parentFile,unrelated].every(file=>fs.existsSync(file)));
   await card(local.id).waitFor({state:'detached'});
+  await page.setViewportSize({width:1440,height:1000});
   await remove(linked.id);
   await page.locator('#delete-sub-form [type=submit]').click();
   await card(linked.id).waitFor({state:'detached'});

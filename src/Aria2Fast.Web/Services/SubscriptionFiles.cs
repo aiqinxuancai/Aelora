@@ -5,10 +5,9 @@ using Aria2Fast.Web.Models;
 namespace Aria2Fast.Web.Services;
 
 /// <summary>
-/// Files a local subscription downloaded, so they can be deleted together with it. Only files known to come from
-/// the subscription are included: those of its aria2 tasks, previously recorded downloads and their sidecars.
+/// Previews files identified from download records and removes a subscription with its requested files.
 /// </summary>
-public sealed class SubscriptionFiles(StateStore store, AriaRpc rpc, SubscriptionDownloads downloads, LibraryStore library, LibraryService libraryService)
+public sealed class SubscriptionFiles(StateStore store, AriaRpc rpc, SubscriptionDownloads downloads, SubscriptionFileBrowser browser, LibraryStore library, LibraryService libraryService)
 {
     private static readonly StringComparer PathComparer = LibraryFolders.PathComparer;
     private sealed record Found(List<LocalSubscriptionFile> Files, List<string> Controls, List<string> Gids, List<string> Roots);
@@ -28,21 +27,22 @@ public sealed class SubscriptionFiles(StateStore store, AriaRpc rpc, Subscriptio
         };
     }
 
-    /// <summary>Removes the subscription; with <paramref name="deleteFiles"/>, also stops its tasks and deletes its local files.</summary>
-    public async Task<object> Delete(string id, bool deleteFiles, CancellationToken ct)
+    /// <summary>Removes the subscription and selected files. With <paramref name="deleteFiles"/>, its tasks and recorded files are removed too.</summary>
+    public async Task<object> Delete(string id, bool deleteFiles, string? selectedRoot, IReadOnlyList<LocalSubscriptionFile> selection, CancellationToken ct)
     {
-        // Removed first, so a check running meanwhile stops submitting new tasks.
-        var (subscription, settings, recorded) = store.Update(s =>
+        // Validate selected paths before removing the subscription. Removing it prevents further scheduled downloads.
+        var (subscription, settings, recorded, selected) = store.Update(s =>
         {
             var subscription = s.Subscriptions.FirstOrDefault(x => x.Id == id);
+            var selected = selection.Count == 0 ? [] : browser.ValidateSelection(s, subscription ?? throw new FileNotFoundException("订阅不存在"), selectedRoot, selection);
             var recorded = s.LocalSubscriptionDownloads;
             s.Subscriptions.RemoveAll(x => x.Id == id);
             s.LocalSubscriptionDownloads = recorded.Where(p => p.Value.SubscriptionId != id).ToDictionary();
-            return (subscription, s.Settings, recorded);
+            return (subscription, s.Settings, recorded, selected);
         });
-        if (subscription == null || !deleteFiles || subscription.NodeId != "local") return new { deleted = 0, failed = Array.Empty<string>() };
+        if (subscription == null || (!deleteFiles && selected.Count == 0) || subscription.NodeId != "local") return new { deleted = 0, failed = Array.Empty<string>() };
 
-        var found = await Collect(subscription, settings, recorded, ct);
+        var found = deleteFiles ? await Collect(subscription, settings, recorded, ct) : new Found([], [], [], downloads.Roots(settings, subscription));
         // Stop the tasks so aria2 neither holds the files open nor writes them again, then clear them from the list.
         var stopped = new HashSet<string>();
         foreach (var gid in found.Gids)
@@ -62,13 +62,22 @@ public sealed class SubscriptionFiles(StateStore store, AriaRpc rpc, Subscriptio
         var deleted = 0;
         var failed = new List<string>();
         var downloadRoot = found.Roots[0];
-        foreach (var file in found.Files)
+        var selectedPaths = selected.Select(f => f.Path).ToHashSet(PathComparer);
+        var deletedPaths = new List<string>();
+        foreach (var file in selected.Concat(found.Files).DistinctBy(f => f.Path, PathComparer))
         {
-            if (await TryDelete(file.Path, ct)) deleted++;
+            Func<bool>? stillSelected = selectedPaths.Contains(file.Path)
+                ? () => browser.Read(selectedRoot!, file.Path) is { } current && SubscriptionDownloads.SameFile(file, current)
+                : null;
+            if (await TryDelete(file.Path, ct, stillSelected))
+            {
+                deleted++;
+                deletedPaths.Add(file.Path);
+            }
             else failed.Add(Display(downloadRoot, file.Path));
         }
         foreach (var control in found.Controls) await TryDelete(control, ct);
-        RemoveEmptyFolders(found.Files.Select(f => f.Path).Concat(found.Controls), found.Roots);
+        RemoveEmptyFolders(deletedPaths.Concat(found.Controls), found.Roots);
         store.Log($"已删除订阅 {subscription.Name} 及 {deleted} 个本地文件", failed.Count > 0 ? "warning" : "info", failed.Count > 0 ? "未能删除：\n" + string.Join("\n", failed) : null);
         libraryService.RequestScan();
         return new { deleted, failed };
@@ -143,11 +152,16 @@ public sealed class SubscriptionFiles(StateStore store, AriaRpc rpc, Subscriptio
     private static string Display(string root, string path) => SubscriptionDownloads.Inside(path, root) ? Path.GetRelativePath(root, path).Replace('\\', '/') : path;
 
     /// <summary>Retries briefly: on Windows a file stays locked for a moment after aria2 stops a task.</summary>
-    private static async Task<bool> TryDelete(string path, CancellationToken ct)
+    private static async Task<bool> TryDelete(string path, CancellationToken ct, Func<bool>? stillSelected = null)
     {
         for (var attempt = 0; ; attempt++)
         {
-            try { File.Delete(path); return true; }
+            try
+            {
+                if (stillSelected != null && !stillSelected()) return false;
+                File.Delete(path);
+                return true;
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 10) { await Task.Delay(200, ct); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
         }

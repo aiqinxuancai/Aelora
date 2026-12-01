@@ -70,31 +70,131 @@ function deleteSubscription(s){
   const local=s.nodeId==='local';const path='/subscriptions/'+encodeURIComponent(s.id);
   const node=state.config.nodes.find(n=>n.id===s.nodeId)?.name||s.nodeId;
   modal('删除订阅','<form id="delete-sub-form" class="stack"><p>确定删除订阅「<b>'+esc(s.name)+'</b>」吗？删除后不再检查更新，订阅历史一并移除。</p>'+
-    (local?'<div class="delete-files"><label class="check"><input type="checkbox" name="deleteFiles" disabled>同时删除本机已下载的文件</label><p class="hint" id="delete-files-summary" role="status" aria-live="polite">正在查找此订阅下载的文件…</p><div class="delete-file-list" id="delete-file-list" hidden></div></div><p class="hint">只删除可确认属于此订阅的下载文件和同名字幕、NFO。未完成的任务会先停止并从下载列表移除。删除的文件无法恢复。</p>'
+    (local?'<div class="delete-files"><label class="check"><input type="checkbox" name="deleteFiles" disabled>同时删除有归属记录的本机文件</label><p class="hint" id="delete-files-summary" role="status">正在查找此订阅下载的文件…</p><div class="delete-file-list" id="delete-file-list" hidden></div>'+
+      '<details id="legacy-subscription-files"><summary>选择旧文件</summary><div class="legacy-subscription-browser"><p class="hint">请核对要删除的文件。快捷选择仅作用于当前目录。</p><div class="legacy-directory"><button type="button" class="compact" data-legacy-parent hidden>上一级</button><span class="hint" data-legacy-directory></span></div><p class="hint" data-legacy-status role="status"></p>'+
+      '<div class="legacy-file-actions" data-legacy-actions role="group" aria-label="当前目录快捷选择" hidden><button type="button" data-legacy-select="all">全选文件</button><button type="button" data-legacy-select="video">仅选视频</button><button type="button" data-legacy-select="subtitle">仅选字幕</button><button type="button" data-legacy-select="clear">清空本目录选择</button></div>'+
+      '<div class="delete-file-list" data-legacy-entries></div></div></details>'+
+      '<details id="selected-subscription-files" hidden><summary></summary><div class="delete-file-list"></div></details></div><p class="hint">删除有归属记录的文件时，未完成的任务会先停止并从下载列表移除。删除的文件无法恢复。</p>'
       :'<p class="hint">已下载的任务和文件会保留。此订阅下载到远程节点「'+esc(node)+'」，无法从这里删除那里的文件。</p>')+
     '<div class="form-actions"><button type="button" id="cancel-delete-sub">取消</button><button type="submit" class="primary danger-solid">删除订阅</button></div></form>');
   const form=$('#delete-sub-form');const submit=form.querySelector('[type=submit]');
+  const selection={root:null,files:new Map()};
   $('#cancel-delete-sub').onclick=closeModal;
   if(local){
     const box=form.elements.deleteFiles;const summary=$('#delete-files-summary');const files=$('#delete-file-list');
-    box.onchange=()=>{submit.textContent=box.checked?'删除订阅和文件':'删除订阅';};
+    const browser=$('#legacy-subscription-files');
+    const updateSubmit=()=>{submit.textContent=box.checked||selection.files.size?'删除订阅和文件':'删除订阅';};
+    box.onchange=updateSubmit;
+    bindOldSubscriptionFiles(form,path,selection,updateSubmit);
     api(path+'/files').then(r=>{
       if(!form.isConnected)return;
-      if(!r.files.length){summary.textContent='没有找到可确认属于此订阅的本机文件。历史记录缺失的文件可到下载目录查看。';return;}
+      if(!r.files.length){summary.textContent='没有找到有归属记录的本机文件。';browser.open=true;return;}
       box.disabled=false;
       summary.textContent='共 '+r.files.length+' 个文件，'+bytes(r.totalSize)+'。';
       files.hidden=false;
       files.innerHTML=r.files.slice(0,200).map(f=>'<div><span title="'+esc(f.path)+'">'+esc(f.path)+'</span><small>'+bytes(f.size)+'</small></div>').join('')+(r.files.length>200?'<div class="muted">… 另有 '+(r.files.length-200)+' 个文件</div>':'');
-    }).catch(error=>{if(form.isConnected)summary.textContent='无法查找已下载的文件：'+error.message;});
+    }).catch(error=>{if(form.isConnected){summary.textContent='无法查找已下载的文件：'+error.message;browser.open=true;}});
   }
   bindForm('#delete-sub-form',async data=>{
     const deleteFiles=local&&data.deleteFiles;
-    const r=await api(path+(deleteFiles?'?deleteFiles=true':''),'DELETE');
+    const chosen=selection.files.size?{root:selection.root,files:[...selection.files.values()],deleteFiles}:null;
+    const r=chosen?await api(path+'/delete','POST',chosen):await api(path+(deleteFiles?'?deleteFiles=true':''),'DELETE');
     closeModal();
-    if(!deleteFiles)toast('订阅已删除');
-    else toast('已删除订阅和 '+r.deleted+' 个文件'+(r.failed.length?'；'+r.failed.length+' 个文件未能删除，可能正被占用：\n'+r.failed.slice(0,5).join('\n'):''),r.failed.length>0);
+    if(!deleteFiles&&!chosen)toast('订阅已删除');
+    else toast('已删除订阅和 '+r.deleted+' 个文件'+(r.failed.length?'；'+r.failed.length+' 个文件未能删除：\n'+r.failed.slice(0,5).join('\n'):''),r.failed.length>0);
     await subscriptions();
   });
+}
+
+function bindOldSubscriptionFiles(form,path,selection,onChange){
+  const browser=$('#legacy-subscription-files',form);
+  const selected=$('#selected-subscription-files',form);
+  const entries=$('[data-legacy-entries]',browser);
+  const status=$('[data-legacy-status]',browser);
+  const parent=$('[data-legacy-parent]',browser);
+  const actions=$('[data-legacy-actions]',browser);
+  let current=null,loading=false;
+
+  function setSelected(file,checked){
+    if(checked)selection.files.set(file.path,file);
+    else selection.files.delete(file.path);
+  }
+
+  function updateActions(){
+    const files=current?.files||[];
+    actions.hidden=!files.length;
+    for(const button of actions.querySelectorAll('[data-legacy-select]')){
+      const mode=button.dataset.legacySelect;
+      const available=mode==='clear'?files.some(file=>selection.files.has(file.path)):files.some(file=>mode==='all'||file.kind===mode);
+      button.disabled=loading||!available;
+    }
+  }
+
+  function updateSelection(){
+    const files=[...selection.files.values()];
+    selected.hidden=!files.length;
+    $('summary',selected).textContent='已勾选 '+files.length+' 个旧文件';
+    $('.delete-file-list',selected).innerHTML=files.map(f=>'<div><span title="'+esc(f.path)+'">'+esc(f.path)+'</span><button type="button" data-remove-legacy="'+esc(f.path)+'" aria-label="取消选择 '+esc(f.path)+'">取消选择</button></div>').join('');
+    updateActions();
+    onChange();
+  }
+
+  async function show(directory){
+    if(loading)return;
+    loading=true;
+    updateActions();
+    status.textContent='正在读取下载目录…';
+    try{
+      const result=await api(path+'/files/browse'+(directory==null?'':'?directory='+encodeURIComponent(directory)));
+      if(!form.isConnected)return;
+      if(selection.root!=null&&selection.root!==result.root){selection.files.clear();updateSelection();}
+      selection.root=result.root;
+      current=result;
+      $('[data-legacy-directory]',browser).textContent=result.directory;
+      parent.hidden=result.parent==null;
+      status.textContent=result.files.length?'可核对 '+result.files.length+' 个文件。':result.folders.length?'可进入子目录查看文件。':'此目录没有可选文件。';
+      entries.innerHTML=result.folders.map(folder=>'<button type="button" class="legacy-subdirectory" data-legacy-folder="'+esc(folder.path)+'">'+esc(folder.name)+' /</button>').join('')+
+        result.files.map((file,index)=>'<label class="check legacy-file"><input type="checkbox" data-legacy-file="'+index+'"'+(selection.files.has(file.path)?' checked':'')+'><span title="'+esc(file.path)+'">'+esc(file.name)+'</span><small>'+bytes(file.size)+(file.matchesHistory?' · 与订阅历史同名':'')+'</small></label>').join('');
+      entries.scrollTop=0;
+    }catch(error){if(form.isConnected)status.textContent='无法读取下载目录：'+error.message;}
+    finally{loading=false;updateActions();}
+  }
+
+  browser.ontoggle=()=>{if(browser.open&&!current)show(null);};
+  parent.onclick=()=>show(current.parent);
+  entries.onclick=event=>{
+    const folder=event.target.closest('[data-legacy-folder]');
+    if(folder)show(folder.dataset.legacyFolder);
+  };
+  entries.onchange=event=>{
+    const box=event.target;
+    const file=current?.files[box.dataset.legacyFile];
+    if(!file)return;
+    setSelected(file,box.checked);
+    updateSelection();
+  };
+  actions.onclick=event=>{
+    const button=event.target.closest('[data-legacy-select]');
+    if(!button||button.disabled||!current)return;
+    const mode=button.dataset.legacySelect;
+    const boxes=entries.querySelectorAll('[data-legacy-file]');
+    current.files.forEach((file,index)=>{
+      const checked=mode==='all'||file.kind===mode;
+      setSelected(file,checked);
+      boxes[index].checked=checked;
+    });
+    updateSelection();
+  };
+  selected.onclick=event=>{
+    const button=event.target.closest('[data-remove-legacy]');
+    if(!button)return;
+    const path=button.dataset.removeLegacy;
+    selection.files.delete(path);
+    const index=current?.files.findIndex(file=>file.path===path);
+    const box=$('[data-legacy-file="'+index+'"]',entries);
+    if(box)box.checked=false;
+    updateSelection();
+  };
 }
 
 function filterField(label,name,value,regexName,enabled){
