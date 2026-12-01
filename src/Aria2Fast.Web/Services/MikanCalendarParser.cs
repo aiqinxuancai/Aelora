@@ -10,6 +10,21 @@ public static class MikanCalendarParser
     private static string Text(HtmlNode? node) => HtmlEntity.DeEntitize(node?.InnerText ?? "").Trim();
     private static string Absolute(string root, string value) =>
         value.Length > 0 && Uri.TryCreate(new Uri(root), HtmlEntity.DeEntitize(value), out var uri) && uri.Scheme is "http" or "https" ? uri.AbsoluteUri : "";
+    private const string ImageEndpoint = "/api/anime/image?path=";
+
+    /// <summary>Path and query of a Mikan image (/images/...), from a relative or absolute address; null for anything else.</summary>
+    public static string? PosterPath(string? value)
+    {
+        value = HtmlEntity.DeEntitize(value ?? "").Trim();
+        var path = Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" ? uri.PathAndQuery : value;
+        return path.StartsWith("/images/", StringComparison.OrdinalIgnoreCase) && path.Length <= 400 && !path.Contains("..") && !path.Contains("//") && !path.Contains('\\') ? path : null;
+    }
+
+    /// <summary>Posters are served through this server (see MikanService.Image), so they come from the site in use, through the proxy.</summary>
+    public static string Poster(string? value) => PosterPath(value) is { } path ? ImageEndpoint + Uri.EscapeDataString(path) : "";
+
+    /// <summary>The Mikan image path behind a <see cref="Poster"/> address.</summary>
+    public static string? PosterPathOf(string poster) => poster.StartsWith(ImageEndpoint, StringComparison.Ordinal) ? Uri.UnescapeDataString(poster[ImageEndpoint.Length..]) : null;
 
     public static List<AnimeCard> Parse(string html, string root)
     {
@@ -38,7 +53,7 @@ public static class MikanCalendarParser
                 if (!Regex.IsMatch(id, @"^\d{1,12}$") || name.Length == 0) continue;
                 var image = item.SelectSingleNode(".//*[@data-src]")?.GetAttributeValue("data-src", "") ?? item.SelectSingleNode(".//img")?.GetAttributeValue("src", "") ?? "";
                 var hasReleases = link != null && item.SelectSingleNode(".//*[contains(concat(' ',normalize-space(@class),' '),' greyout ')]") == null;
-                cards.Add(new(id, name, Absolute(root, "/Home/Bangumi/" + id), Absolute(root, image), dayName, hasReleases));
+                cards.Add(new(id, name, Absolute(root, "/Home/Bangumi/" + id), Poster(image), dayName, hasReleases));
             }
         }
         return cards.GroupBy(c => c.Id).Select(g => g.OrderByDescending(c => c.HasReleases).First())
@@ -59,7 +74,7 @@ public static class MikanCalendarParser
             if (name.Length == 0) name = Text(title ?? link);
             if (id.Length == 0 || name.Length == 0) continue;
             var image = link.SelectSingleNode(".//*[@data-src]")?.GetAttributeValue("data-src", "") ?? link.SelectSingleNode(".//img")?.GetAttributeValue("src", "") ?? "";
-            cards.Add(new(id, name, Absolute(root, "/Home/Bangumi/" + id), Absolute(root, image), ""));
+            cards.Add(new(id, name, Absolute(root, "/Home/Bangumi/" + id), Poster(image), ""));
         }
         return cards.DistinctBy(c => c.Id).ToList();
     }

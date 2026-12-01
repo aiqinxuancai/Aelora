@@ -4,7 +4,8 @@ using Aria2Fast.Web.Models;
 
 namespace Aria2Fast.Web.Services;
 
-public sealed class AriaRpc(StateStore store, HttpGateway http)
+/// <param name="mikan">Orders Mikan sites for torrent downloads; without it the configured order is used.</param>
+public sealed class AriaRpc(StateStore store, HttpGateway http, MikanSites? mikan = null)
 {
     private readonly TorrentDownloadService torrents = new(http);
     private readonly SemaphoreSlim retryGate = new(1);
@@ -89,7 +90,8 @@ public sealed class AriaRpc(StateStore store, HttpGateway http)
         if (Uri.TryCreate(urls[0], UriKind.Absolute, out var source) && TorrentDownloadService.Matches(source, settings))
         {
             PrefetchedTorrent? fetched = null;
-            try { fetched = await torrents.Fetch(source, settings, ct); }
+            var mikanSites = mikan != null && TorrentDownloadService.IsMikan(source, settings) ? await mikan.Ordered(ct) : null;
+            try { fetched = await torrents.Fetch(source, settings, ct, mikanSites); }
             catch (TorrentPrefetchException ex) when (ex.Unreachable && !TorrentDownloadService.IsMikan(source, settings))
             {
                 // The download node may still reach a site the Web server cannot; keep the previous direct behaviour.

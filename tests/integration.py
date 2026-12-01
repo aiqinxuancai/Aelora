@@ -10,11 +10,13 @@ import os
 import re
 from pathlib import Path
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import zlib
 from datetime import datetime, timezone, timedelta
 from urllib import request, error, parse
 
@@ -30,6 +32,7 @@ SOURCE_REQUESTS = []
 TORZNAB_KEY = 'fixture-key'
 INFO_HASH = '0123456789abcdef0123456789abcdef01234567'
 BGM_AGENTS = []
+MIKAN_IMAGES = []
 
 
 def bencode(value):
@@ -42,6 +45,14 @@ def bencode(value):
     return b'l' + b''.join(bencode(v) for v in value) + b'e'
 
 
+def png(width, height, rgb):
+    """A small valid PNG, so posters render in screenshots and pass the server's raster check."""
+    rows = b''.join(b'\x00' + bytes(rgb) * width for _ in range(height))
+    chunk = lambda kind, data: struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b'')
+
+
+POSTER = png(40, 60, (65, 100, 91))
 TORRENT = bencode({b'info': {b'name': b'source-fixture.bin', b'length': 4, b'piece length': 16384, b'pieces': hashlib.sha1(b'test').digest()}})
 
 
@@ -54,7 +65,7 @@ def mikan_search(base, path):
     if url.path == '/RSS/Search':
         item = f'<item><guid isPermaLink="false">[Mikan] 测试作品 - 03</guid><link>{base}/Home/Episode/{INFO_HASH}</link><title>[Mikan] 测试作品 - 03</title><torrent xmlns="https://mikanani.me/0.1/"><contentLength>1073741824</contentLength><pubDate>2026-10-17T23:42:00</pubDate></torrent><enclosure type="application/x-bittorrent" length="1073741824" url="{base}/Download/20261017/{INFO_HASH}.torrent"/></item>'
         return f'<rss version="2.0"><channel><title>Mikan Project - 搜索结果:{keyword}</title>{item if found else ""}</channel></rss>'.encode(), 'application/xml'
-    card = lambda id, name: f'<li><a href="/Home/Bangumi/{id}" target="_blank"><span data-src="/poster.svg?width=400&amp;height=400" class="b-lazy"></span><div class="an-info"><div class="an-text" title="{name}">{name}</div></div></a></li>'
+    card = lambda id, name: f'<li><a href="/Home/Bangumi/{id}" target="_blank"><span data-src="/images/Bangumi/search-{id}.png?width=400&amp;height=400" class="b-lazy"></span><div class="an-info"><div class="an-text" title="{name}">{name}</div></div></a></li>'
     bangumi = f'<ul class="list-inline an-ul">{card(123, "Fixture Anime")}{card(789, "周日待发布 &amp; 新番")}{card(555, "Hidden Anime")}</ul>' if found else ''
     rows = '<tr class="js-search-results-row"><td>row</td></tr>' * 200
     return f'<html><title>蜜柑计划</title>{bangumi}<div class="episode-table"><table><tbody>{rows}</tbody></table></div><ul class="an-ul">{card(999, "After Table")}</ul></html>'.encode(), 'text/html'
@@ -111,15 +122,22 @@ class Fixtures(BaseHTTPRequestHandler):
             return self.reply(b'<html>not a tracker list</html>', 'text/html')
         if self.path.startswith('/file'):
             return self.reply(PAYLOAD, 'application/octet-stream')
+        if self.path == '/':
+            return self.reply((ROOT / 'tests/fixtures/mikan-calendar.html').read_bytes(), 'text/html')
+        if self.path.startswith('/images/'):
+            MIKAN_IMAGES.append(self.path)
+            return self.reply(b'<svg xmlns="http://www.w3.org/2000/svg"/>' if '.svg' in self.path else POSTER, 'image/png')
         if self.path.startswith(('/Home/Search', '/RSS/Search')):
             return self.reply(*mikan_search(base, self.path))
         if self.path.startswith(('/feed', '/RSS')):
-            items = ''.join(f'<item><guid>episode-{i}</guid><title>测试作品 - {i:02d} [1080p]</title><enclosure url="{base}/file-{i}.bin" length="{len(PAYLOAD)}" /></item>' for i in range(1, FEED_VERSION + 1))
+            prefix = parse.parse_qs(parse.urlsplit(self.path).query).get('prefix', [''])[0]
+            tag = prefix + '-' if prefix else ''
+            items = ''.join(f'<item><guid>episode-{tag}{i}</guid><title>测试作品 - {i:02d} [1080p]</title><enclosure url="{base}/file-{tag}{i}.bin" length="{len(PAYLOAD)}" /></item>' for i in range(1, FEED_VERSION + 1))
             return self.reply(f'<rss><channel><title>测试订阅</title>{items}</channel></rss>'.encode(), 'application/xml')
         if self.path.startswith('/Home/Bangumi/123'):
             date = (datetime.now(timezone(timedelta(hours=8))) - timedelta(hours=1)).strftime('%Y/%m/%d %H:%M')
             groups = ''.join(f'<div class="subgroup-text"><a>Fixture Group</a><a class="mikan-rss" href="/RSS/123?group={i}">RSS</a></div><div class="episode-table"><table><tbody><tr><td></td><td><a class="magnet-link-wrap">Fixture - {i:02d}</a></td><td>1GB</td><td>{date}</td></tr></tbody></table></div>' for i in range(1, 8))
-            bgm = '<p class="bangumi-info">Bangumi番组计划链接：<br /><a class="w-other-c" target="_blank" href="https://bgm.tv/subject/9001">https://bgm.tv/subject/9001</a></p>'
+            bgm = '<div class="bangumi-poster" style="background-image: url(\'/images/Bangumi/detail-123.png?width=400&amp;height=560\');"></div><p class="bangumi-info">Bangumi番组计划链接：<br /><a class="w-other-c" target="_blank" href="https://bgm.tv/subject/9001">https://bgm.tv/subject/9001</a></p>'
             return self.reply(('<html><h1>Fixture Anime</h1><p class="header2-desc">A sample description.</p>' + bgm + groups + '</html>').encode(), 'text/html')
         if self.path.startswith('/Home/Bangumi/456'):
             self.send_response(302)
@@ -371,12 +389,102 @@ def start_app(real=False, password=None):
     if real:
         assert config['local']['running'] and not config['local']['error'], (config['local'], app_log())
     settings = config['settings']
-    settings['mikanBaseUrl'] = fixture
+    settings['mikanSites'] = [fixture]
     api('/settings', 'PUT', settings)
     if not real:
         api('/nodes', 'POST', {'id': 'fixture', 'name': '测试节点', 'url': fixture + '/jsonrpc', 'secret': 'test', 'downloadDirectory': '/downloads'})
         api('/nodes/fixture/select', 'POST')
     return base, fixture, api, cleanup, data.name
+
+
+def check_mikan_sites(api, fixture):
+    """Site list: checked through the proxy, first reachable one used everywhere, posters served by this server."""
+    config = api('/state')['settings']
+    assert config['mikanSites'] == [fixture] and 'mikanBaseUrl' not in config and 'mikanFallbackUrl' not in config, config
+    status = api('/mikan/sites')
+    assert status['active'] == fixture and status['sites'][0]['available'] and status['sites'][0]['elapsedMs'] is not None, status
+    api('/settings', 'PUT', {**config, 'mikanSites': [fixture + '/mikan']}, expected=400)
+    api('/settings', 'PUT', {**config, 'mikanSites': ['', ' ']}, expected=400)
+    # An unreachable first site is skipped; Mikan links saved with any address are read from the site in use.
+    dead = 'http://127.0.0.1:1'
+    api('/settings', 'PUT', {**config, 'mikanSites': [dead + '/', fixture, fixture + '/']})
+    assert api('/state')['settings']['mikanSites'] == [dead, fixture]
+    status = api('/mikan/sites/check', 'POST')
+    assert status['active'] == fixture and [s['available'] for s in status['sites']] == [False, True], status
+    assert status['sites'][0]['error'], status
+    preview = api('/subscriptions/preview', 'POST', {'url': 'https://mikanani.me/RSS/Bangumi?bangumiId=123&subgroupid=1', 'filter': '', 'isFilterRegex': False})
+    assert preview['title'] == '测试订阅' and preview['items'], preview
+    calendar = api('/anime?year=2025&season=' + parse.quote('夏'))
+    assert calendar[0]['url'] == fixture + '/Home/Bangumi/123', calendar[0]
+    assert calendar[0]['image'] == '/api/anime/image?path=' + parse.quote('/images/Bangumi/calendar-123.png?width=400', safe=''), calendar[0]
+    # Posters: raster images only, cached by browsers, never fetched from other hosts.
+    image, headers = api(calendar[0]['image'][len('/api'):], raw=True)
+    assert image == POSTER and headers['Content-Type'] == 'image/png' and 'max-age' in headers['Cache-Control'], headers
+    assert '/images/Bangumi/calendar-123.png?width=400' in MIKAN_IMAGES
+    api('/anime/image?path=' + parse.quote('/images/evil.svg', safe=''), expected=502)
+    for bad in ['/state.json', '/images/../state.json', 'https://evil.example/images/a.png', '']:
+        api('/anime/image?path=' + parse.quote(bad, safe=''), expected=400)
+    poster, headers = api('/anime/123/poster', raw=True)
+    assert poster == POSTER and headers['Content-Type'] == 'image/png', headers
+    api('/anime/999999/poster', expected=404)
+    api('/anime/abc/poster', expected=400)
+    api('/settings', 'PUT', {**config, 'mikanSites': [fixture]})
+    assert [(s['url'], s['available']) for s in api('/mikan/sites')['sites']] == [(fixture, True)]
+    print('PASS Mikan sites: list validation, unreachable site skipped, any Mikan address read from the site in use, posters through the server')
+
+
+def check_subscription_names(api, fixture, node):
+    """Subscriptions saved without a name are named from their feed; Mikan works carry a poster."""
+    mikan = api('/subscriptions', 'POST', {'name': '', 'url': fixture + '/RSS/Search?searchstr=' + parse.quote('测试作品'), 'nodeId': node, 'enabled': False})
+    assert mikan['name'] == '测试作品 · Mikan', mikan
+    plain = api('/subscriptions', 'POST', {'name': '  ', 'url': fixture + '/feed?naming=1', 'nodeId': node, 'enabled': False})
+    assert plain['name'] == '测试订阅', plain
+    named = api('/subscriptions', 'POST', {'name': ' 自定义 ', 'url': fixture + '/feed?naming=2', 'nodeId': node, 'enabled': False})
+    assert named['name'] == '自定义', named
+    linked = api('/subscriptions', 'POST', {'name': '', 'url': fixture + '/RSS/Bangumi?bangumiId=123&subgroupid=1', 'nodeId': node, 'enabled': False})
+    assert linked['mikanId'] == '123' and linked['name'] == '测试订阅', linked
+    listed = {s['id']: s for s in api('/subscriptions')}
+    assert listed[linked['id']]['posters'] == ['/api/anime/123/poster'] and listed[plain['id']]['posters'] == [], listed[linked['id']]
+    files = api('/subscriptions/' + linked['id'] + '/files')
+    assert files == {'local': False, 'files': [], 'totalSize': 0} or node == 'local', files
+    api('/subscriptions/missing/files', expected=404)
+    for sub in [mikan, plain, named, linked]:
+        assert api('/subscriptions/' + sub['id'] + '?deleteFiles=true', 'DELETE') == {'deleted': 0, 'failed': []}
+    assert not any(s['id'] in {mikan['id'], plain['id'], named['id'], linked['id']} for s in api('/subscriptions'))
+    print('PASS subscription names from feeds, Mikan posters listed, deleting without local files')
+
+
+def check_subscription_files(api, fixture):
+    """Real aria2: deleting a subscription with its files removes only what it downloaded, even in a shared folder."""
+    def finished(sub_id):
+        gids = [h['gid'] for h in next(s for s in api('/subscriptions') if s['id'] == sub_id)['history'] if h['gid']]
+        for _ in range(150):
+            tasks = [api('/tasks/' + gid + '?node=local') for gid in gids]
+            if all(t['status'] == 'complete' for t in tasks):
+                return gids, [Path(t['files'][0]['path']) for t in tasks]
+            time.sleep(.2)
+        raise AssertionError(tasks)
+
+    first = api('/subscriptions', 'POST', {'name': '删除文件测试', 'url': fixture + '/feed?prefix=keep-a', 'nodeId': 'local', 'namePath': '删除测试'})
+    other = api('/subscriptions', 'POST', {'name': '同目录订阅', 'url': fixture + '/feed?prefix=keep-b', 'nodeId': 'local', 'namePath': '删除测试'})
+    for sub in [first, other]:
+        assert api('/subscriptions/check', 'POST', {'id': sub['id']})['submitted'] == FEED_VERSION
+    gids, paths = finished(first['id'])
+    _, kept = finished(other['id'])
+    assert paths[0].parent == kept[0].parent, (paths, kept)
+    sidecar = paths[0].with_name(paths[0].stem + '.chs.ass')
+    sidecar.write_text('subtitle', encoding='utf-8')  # Not a video: only an aria2 file of this subscription, so not a sidecar either.
+    listed = api('/subscriptions/' + first['id'] + '/files')
+    names = sorted(Path(f['path']).name for f in listed['files'])
+    assert listed['local'] and names == sorted(p.name for p in paths) and listed['totalSize'] == len(PAYLOAD) * len(paths), listed
+    result = api('/subscriptions/' + first['id'] + '?deleteFiles=true', 'DELETE')
+    assert result == {'deleted': len(paths), 'failed': []}, result
+    assert not any(p.exists() for p in paths) and all(p.exists() for p in kept) and sidecar.exists()
+    for gid in gids:
+        api('/tasks/' + gid + '?node=local', expected=502)
+    api('/subscriptions/' + other['id'], 'DELETE')
+    assert all(p.exists() for p in kept), 'Deleting without the option keeps files'
+    print('PASS deleting a subscription with its files: only its own downloads, tasks removed, shared folder kept')
 
 
 def check_anime_sources(api, fixture, node):
@@ -409,7 +517,8 @@ def check_anime_sources(api, fixture, node):
     # Bangumi matches open the same detail as calendar cards; reading stops before the resource table.
     bangumi = api('/anime/mikan/search?q=' + parse.quote('测试作品'))
     assert [(c['id'], c['name']) for c in bangumi] == [('123', 'Fixture Anime'), ('789', '周日待发布 & 新番'), ('555', 'Hidden Anime')], bangumi
-    assert bangumi[0]['url'] == fixture + '/Home/Bangumi/123' and bangumi[0]['image'] == fixture + '/poster.svg?width=400&height=400', bangumi
+    assert bangumi[0]['url'] == fixture + '/Home/Bangumi/123', bangumi
+    assert bangumi[0]['image'] == '/api/anime/image?path=' + parse.quote('/images/Bangumi/search-123.png?width=400&height=400', safe=''), bangumi
     hidden = api('/anime/555?generateAi=false')
     assert hidden['name'] == 'Hidden Anime' and hidden['groups'] == [{'name': '全部字幕组', 'url': fixture + '/RSS/Bangumi?bangumiId=555'}], hidden
     assert api('/anime/mikan/search?q=nothing') == []
@@ -439,8 +548,8 @@ def check_anime_sources(api, fixture, node):
 
     # Generic .torrent prefetch, outside the Mikan host (whose fallback would reach the real site).
     config = api('/state')['settings']
-    mikan = config['mikanBaseUrl'], config['mikanFallbackUrl']
-    api('/settings', 'PUT', {**config, 'mikanBaseUrl': 'https://mikan.invalid', 'mikanFallbackUrl': ''})
+    mikan = config['mikanSites']
+    api('/settings', 'PUT', {**config, 'mikanSites': ['https://mikan.invalid']})
 
     def add(url):
         before = set(TASKS)
@@ -458,7 +567,7 @@ def check_anime_sources(api, fixture, node):
     api('/settings', 'PUT', {**api('/state')['settings'], 'proxyTorrentDownloads': False})
     assert add(fixture + '/torrents/valid.torrent')[1] == fixture + '/torrents/valid.torrent'
     config = api('/state')['settings']
-    api('/settings', 'PUT', {**config, 'proxyTorrentDownloads': True, 'mikanBaseUrl': mikan[0], 'mikanFallbackUrl': mikan[1]})
+    api('/settings', 'PUT', {**config, 'proxyTorrentDownloads': True, 'mikanSites': mikan})
     api('/subscriptions/' + sub['id'], 'DELETE')
     print('PASS anime sources: multi-source search, isolation, Torznab caps/key injection/302 magnet, torrent prefetch')
 
@@ -977,7 +1086,11 @@ def main():
             results = api('/tasks/remove-by-status','POST',{'nodeId':node,'statuses':['paused']})
             assert any(r['gid']=='status-paused' and r['removed'] for r in results)
             assert 'status-paused' not in TASKS and 'status-active' in TASKS
+        check_subscription_names(api, fixture, node)
+        if args.real_aria:
+            check_subscription_files(api, fixture)
         if not args.real_aria:
+            check_mikan_sites(api, fixture)
             check_anime_sources(api, fixture, node)
             check_library(api, fixture, data, base)
             check_categories(api, fixture, data)

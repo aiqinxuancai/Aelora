@@ -1,5 +1,7 @@
-﻿using Aria2Fast.Web.Infrastructure;
+﻿using System.Text.RegularExpressions;
+using Aria2Fast.Web.Infrastructure;
 using Aria2Fast.Web.Models;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace Aria2Fast.Web.Services;
 
@@ -70,6 +72,32 @@ public sealed class SubscriptionService(StateStore store, FeedService feeds, Ari
         finally { Checking = false; gate.Release(); }
     }
 
+    /// <summary>
+    /// A name for a subscription saved without one: the work (and subtitle group) for Mikan feeds, the keyword and site
+    /// for search feeds, otherwise the feed title or the site. <paramref name="feed"/> is null when the feed could not be read.
+    /// </summary>
+    public static string SuggestName(string url, FeedPreview? feed)
+    {
+        var uri = new Uri(url);
+        var site = uri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? uri.Host[4..] : uri.Host;
+        var title = Regex.Replace(feed?.Title ?? "", @"\s+", " ").Trim();
+        var query = QueryHelpers.ParseQuery(uri.Query);
+        // "Mikan Project - 作品名", or "Mikan Project - 搜索结果:关键词" for a search.
+        if (Regex.Match(title, @"^Mikan Project\s*-\s*(?:(?<search>搜索结果)[:：]\s*)?(?<name>.+)$") is { Success: true } mikan)
+        {
+            var name = mikan.Groups["name"].Value.Trim();
+            if (mikan.Groups["search"].Success) return Limit(name + " · Mikan");
+            // A subtitle group's feed: its releases start with the group, e.g. "[ANi] ..." or "【喵萌奶茶屋】...".
+            if (query.ContainsKey("subgroupid") && feed!.Items.FirstOrDefault() is { } first
+                && Regex.Match(first.Title, @"^\s*[\[【](?<group>[^\]】]{1,40})[\]】]") is { Success: true } group)
+                name += " · " + group.Groups["group"].Value.Trim();
+            return Limit(name);
+        }
+        foreach (var key in new[] { "searchstr", "term", "keyword", "q", "query", "search", "kw" })
+            if (query.TryGetValue(key, out var keyword) && keyword.ToString().Trim() is { Length: > 0 } text) return Limit(text + " · " + site);
+        return Limit(title.Length > 0 ? title : site);
+        static string Limit(string value) => value.Length <= 80 ? value : value[..80].TrimEnd();
+    }
 }
 
 public sealed record SubscriptionCheckResult(int Submitted, int Skipped, List<string> Errors);

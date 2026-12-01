@@ -15,7 +15,7 @@ def main():
               'scope': 'Live calendar, anime detail and RSS preview only; no downloads or subscriptions.'}
     try:
         settings = api('/state')['settings']
-        settings['mikanBaseUrl'] = source
+        settings['mikanSites'] = [source]
         api('/settings', 'PUT', settings)
         now = datetime.now()
         season = ['冬', '春', '夏', '秋'][(now.month - 1) // 3]
@@ -46,6 +46,17 @@ def main():
         search = api('/anime/search?source=mikan&q=' + quote(detail['name']))[0]
         assert not search['error'] and all(item['published'] for item in search['items']), search
         report.update(searchBangumiCount=len(found), searchItemCount=len(search['items']))
+        # The site is checked through the proxy; posters and Mikan links saved under another address go through it.
+        sites = api('/mikan/sites')
+        assert sites['active'] == source and sites['sites'][0]['available'], sites
+        image, headers = api(published['image'][len('/api'):], raw=True)
+        assert headers['Content-Type'].startswith('image/') and len(image) > 1000, headers
+        poster, headers = api('/anime/' + published['id'] + '/poster', raw=True)
+        assert headers['Content-Type'].startswith('image/') and len(poster) > 1000, headers
+        other = 'https://mikanani.me' if 'mikanime' in source else 'https://mikanime.tv'
+        moved = api('/subscriptions/preview', 'POST', {'url': detail['groups'][0]['url'].replace(source, other), 'filter': '', 'isFilterRegex': False})
+        assert len(moved['items']) == len(feed['items']), (moved['title'], len(moved['items']), len(feed['items']))
+        report.update(siteCheckMs=sites['sites'][0]['elapsedMs'], posterBytes=len(poster))
         report.update(passed=True, calendarCount=len(cards), animeId=published['id'],
                       unpublishedCount=sum(not c['hasReleases'] for c in cards),
                       weekdays=list(dict.fromkeys(c['day'] for c in cards)),

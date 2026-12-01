@@ -102,7 +102,8 @@ static class AnimeSourcesTests
                 <a href="/Home/Bangumi/999">outside the list</a><div class="episode-table"></div>
                 """, "https://mikan.example");
             Check(cards.Select(c => c.Id).SequenceEqual(["3141", "3821"]));
-            Check(cards[0].Name == "葬送的芙莉莲" && cards[0].Url == "https://mikan.example/Home/Bangumi/3141" && cards[0].Image == "https://mikan.example/images/Bangumi/202309/a.jpg?width=400&height=400");
+            Check(cards[0].Name == "葬送的芙莉莲" && cards[0].Url == "https://mikan.example/Home/Bangumi/3141");
+            Check(cards[0].Image == "/api/anime/image?path=%2Fimages%2FBangumi%2F202309%2Fa.jpg%3Fwidth%3D400%26height%3D400", "Posters are served through this server");
             Check(cards[1].Name == "Second & Season" && cards[1].Image == "" && cards[1].HasReleases);
             Check(MikanCalendarParser.ParseSearch("<html><p>没有结果</p></html>", "https://mikan.example").Count == 0);
         });
@@ -133,7 +134,7 @@ static class AnimeSourcesTests
         });
         Test("Search URLs: escaping, mirrors with path prefixes, categories and secret-free Torznab subscriptions", () =>
         {
-            var web = new WebSettings { MikanBaseUrl = "https://mikan.example/", AnimeSources = new() { Acgnx = new() { Enabled = true, BaseUrl = "" }, Dmhy = new() { Enabled = true, BaseUrl = "https://mirror.example/dmhy/" } } };
+            var web = new WebSettings { MikanSites = ["https://mikan.example"], AnimeSources = new() { Acgnx = new() { Enabled = true, BaseUrl = "" }, Dmhy = new() { Enabled = true, BaseUrl = "https://mirror.example/dmhy/" } } };
             var sources = web.AnimeSources;
             sources.Torznab.Add(new() { Id = "p", Name = "Prowlarr", Url = "http://prowlarr:9696/1/api", ApiKey = "k", Categories = "5070,5000" });
             sources.Torznab.Add(new() { Id = "off", Name = "Off", Url = "http://off/api", Enabled = false });
@@ -177,6 +178,61 @@ static class AnimeSourcesTests
             Throws<ArgumentException>(() => Validation.Torznab(new TorznabEndpoint { Url = "http://p/api", Categories = "anime" }));
             Throws<ArgumentException>(() => Validation.Torznab(new TorznabEndpoint { Url = "ftp://p/api" }));
             Throws<ArgumentException>(() => Validation.AnimeSources(new AnimeSourcesSettings { Nyaa = new() { Enabled = true, BaseUrl = "javascript:alert(1)" } }));
+        });
+        Test("Mikan sites: old main site and torrent fallback become the list, and are not written back", () =>
+        {
+            WebSettings Load(string json) => JsonSerializer.Deserialize<WebSettings>(json, StateStore.Json)!;
+            var both = Load("{\"mikanBaseUrl\":\"https://mirror.example/ \",\"mikanFallbackUrl\":\"https://mikanani.me\"}");
+            Check(both.MikanSites.SequenceEqual(["https://mirror.example", "https://mikanani.me"]));
+            var saved = JsonSerializer.Serialize(both, StateStore.Json);
+            Check(!saved.Contains("mikanBaseUrl") && !saved.Contains("mikanFallbackUrl") && Load(saved).MikanSites.SequenceEqual(both.MikanSites));
+            Check(Load("{\"mikanBaseUrl\":\"https://mikanime.tv\",\"mikanFallbackUrl\":\"\"}").MikanSites.SequenceEqual(["https://mikanime.tv"]));
+            Check(Load("{\"mikanBaseUrl\":\"https://mikanime.tv\",\"mikanFallbackUrl\":\"https://MIKANIME.tv/\"}").MikanSites.Count == 1);
+            Check(Load("{}").MikanSites.SequenceEqual(WebSettings.DefaultMikanSites) && Load("{\"mikanSites\":null}").MikanSites.Count == 2);
+            Check(Load("{\"mikanSites\":[\"https://a.example\"]}").MikanSites.SequenceEqual(["https://a.example"]));
+        });
+        Test("Mikan sites: validation keeps origins only, in order and without duplicates", () =>
+        {
+            Check(Validation.MikanSites([" https://mikanani.me/ ", "", null, "https://MIKANANI.me", "http://127.0.0.1:8081"]).SequenceEqual(["https://mikanani.me", "http://127.0.0.1:8081"]));
+            Throws<ArgumentException>(() => Validation.MikanSites(["https://mirror.example/mikan"]));
+            Throws<ArgumentException>(() => Validation.MikanSites(["https://mirror.example/?a=1"]));
+            Throws<ArgumentException>(() => Validation.MikanSites(["ftp://mirror.example"]));
+            Throws<ArgumentException>(() => Validation.MikanSites(["  "]));
+            Throws<ArgumentException>(() => Validation.MikanSites(Enumerable.Range(1, 11).Select(i => $"https://m{i}.example")));
+        });
+        Test("Mikan sites: official and configured addresses are Mikan links, moved with path and query", () =>
+        {
+            var web = new WebSettings { MikanSites = ["https://mirror.example:8443"] };
+            Check(MikanSites.IsMikan(new Uri("https://mikanani.me/RSS/Bangumi?bangumiId=1"), web) && MikanSites.IsMikan(new Uri("http://MIKANIME.tv/x"), web));
+            Check(MikanSites.IsMikan(new Uri("https://mirror.example:8443/RSS/x"), web) && !MikanSites.IsMikan(new Uri("https://mirror.example/RSS/x"), web));
+            Check(!MikanSites.IsMikan(new Uri("https://acg.rip/.xml"), web) && !MikanSites.IsMikan(new Uri("ftp://mikanani.me/a"), web));
+            Check(MikanSites.Move(new Uri("https://mikanani.me/RSS/Bangumi?bangumiId=1&subgroupid=2#x"), "http://127.0.0.1:81").AbsoluteUri == "http://127.0.0.1:81/RSS/Bangumi?bangumiId=1&subgroupid=2");
+            Check(TorrentDownloadService.IsMikan(new Uri("https://mirror.example:8443/Download/a.torrent"), web) && !TorrentDownloadService.IsMikan(new Uri("https://mikanani.me/Home/Bangumi/1"), web));
+            Check(MikanSites.IsConnectionFailure(new HttpRequestException("refused")) && !MikanSites.IsConnectionFailure(new HttpRequestException("404", null, System.Net.HttpStatusCode.NotFound)));
+        });
+        Test("Mikan posters: image paths only, served through this server and mapped back", () =>
+        {
+            Check(MikanCalendarParser.PosterPath("/images/Bangumi/a.jpg?width=400&amp;height=560") == "/images/Bangumi/a.jpg?width=400&height=560");
+            Check(MikanCalendarParser.PosterPath("https://mikanani.me/images/Bangumi/a.jpg?x=1") == "/images/Bangumi/a.jpg?x=1");
+            foreach (var bad in new[] { "/poster.svg", "javascript:alert(1)", "/images/../state.json", "/images//evil.example/a", "/images\\a", "", null })
+                Check(MikanCalendarParser.PosterPath(bad) == null && MikanCalendarParser.Poster(bad) == "", "Rejected: " + bad);
+            var poster = MikanCalendarParser.Poster("/images/Bangumi/a b.jpg?w=1&h=2");
+            Check(poster == "/api/anime/image?path=%2Fimages%2FBangumi%2Fa%20b.jpg%3Fw%3D1%26h%3D2" && MikanCalendarParser.PosterPathOf(poster) == "/images/Bangumi/a b.jpg?w=1&h=2");
+            Check(MikanCalendarParser.PosterPathOf("https://elsewhere.example/a.jpg") == null);
+        });
+        Test("Subscription names from the feed: Mikan works and groups, search keywords, titles, sites", () =>
+        {
+            FeedPreview Feed(string title, params string[] items) => new(title, items.Select((t, i) => new FeedItem(i.ToString(), t, "https://e.example/" + i, null, "")).ToList());
+            Check(SubscriptionService.SuggestName("https://mikanani.me/RSS/Bangumi?bangumiId=3821", Feed("Mikan Project - 葬送的芙莉莲 第二季")) == "葬送的芙莉莲 第二季");
+            Check(SubscriptionService.SuggestName("https://mikanani.me/RSS/Bangumi?bangumiId=3821&subgroupid=583", Feed("Mikan Project - 葬送的芙莉莲 第二季", "[ANi] Sousou no Frieren - 38 [1080P]")) == "葬送的芙莉莲 第二季 · ANi");
+            Check(SubscriptionService.SuggestName("https://mikanani.me/RSS/Bangumi?bangumiId=1&subgroupid=2", Feed("Mikan Project - 作品", "【喵萌奶茶屋】★01月新番★[作品][01]")) == "作品 · 喵萌奶茶屋");
+            Check(SubscriptionService.SuggestName("https://mikanani.me/RSS/Bangumi?bangumiId=1&subgroupid=2", Feed("Mikan Project - 作品", "作品 01 无字幕组前缀")) == "作品");
+            Check(SubscriptionService.SuggestName("https://mikanani.me/RSS/Search?searchstr=%E8%91%AC%E9%80%81", Feed("Mikan Project - 搜索结果:葬送")) == "葬送 · Mikan");
+            Check(SubscriptionService.SuggestName("https://www.acg.rip/.xml?term=frieren%201080p", Feed("ACG.RIP")) == "frieren 1080p · acg.rip");
+            Check(SubscriptionService.SuggestName("https://nyaa.si/?page=rss&q=Frieren&c=1_0&f=0", null) == "Frieren · nyaa.si");
+            Check(SubscriptionService.SuggestName("https://example.com/feed.xml", Feed("  My   Feed  ")) == "My Feed");
+            Check(SubscriptionService.SuggestName("https://example.com/feed.xml", null) == "example.com");
+            Check(SubscriptionService.SuggestName("https://example.com/feed.xml", Feed(new string('长', 100))).Length == 80);
         });
         Test("Old and null source settings deserialize to defaults", () =>
         {

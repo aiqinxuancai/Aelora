@@ -23,6 +23,7 @@ builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 24 * 1024 * 
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddSingleton<StateStore>();
 builder.Services.AddSingleton<HttpGateway>();
+builder.Services.AddSingleton<MikanSites>();
 builder.Services.AddSingleton<AriaRpc>();
 builder.Services.AddSingleton<DownloadPaths>();
 builder.Services.AddSingleton<FeedService>();
@@ -30,6 +31,7 @@ builder.Services.AddSingleton<AiService>();
 builder.Services.AddSingleton<MikanService>();
 builder.Services.AddSingleton<AnimeSearchService>();
 builder.Services.AddSingleton<SubscriptionService>();
+builder.Services.AddSingleton<SubscriptionFiles>();
 builder.Services.AddSingleton<BackupService>();
 builder.Services.AddHostedService<OssSyncWorker>();
 builder.Services.AddSingleton<FileService>();
@@ -120,6 +122,8 @@ api.MapLibrary();
 app.Map("/api/{**path}", () => Results.NotFound(new { error = "接口不存在" }));
 app.MapFallbackToFile("index.html");
 app.Lifetime.ApplicationStarted.Register(() => app.Services.GetRequiredService<DesktopService>().Started(app.Urls));
+// Pick the Mikan site in the background, so the first page that needs it rarely waits.
+app.Lifetime.ApplicationStarted.Register(() => _ = app.Services.GetRequiredService<MikanSites>().Root());
 try
 {
     await app.RunAsync();

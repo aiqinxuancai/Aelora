@@ -8,25 +8,33 @@ using Aria2Fast.Web.Models;
 
 namespace Aria2Fast.Web.Services;
 
-/// <summary>Selectors adapted from the desktop MikanManager; no WPF dependency.</summary>
-public sealed class MikanService(StateStore store, HttpGateway http, IMemoryCache cache, AiService ai)
+/// <summary>Selectors adapted from the desktop MikanManager; no WPF dependency. Every request goes to the site chosen by <see cref="MikanSites"/>.</summary>
+public sealed class MikanService(StateStore store, HttpGateway http, IMemoryCache cache, AiService ai, MikanSites sites)
 {
-    private string Root => store.Read().Settings.MikanBaseUrl.TrimEnd('/');
-    private string Absolute(string value) => Uri.TryCreate(new Uri(Root), value, out var uri) && uri.Scheme is "http" or "https" ? uri.AbsoluteUri : "";
+    private static string Absolute(string root, string value) => Uri.TryCreate(new Uri(root), value, out var uri) && uri.Scheme is "http" or "https" ? uri.AbsoluteUri : "";
     private static string Text(HtmlNode? node) => HtmlEntity.DeEntitize(node?.InnerText ?? "").Trim();
     private readonly SemaphoreSlim badgeGate = new(4);
+    private readonly SemaphoreSlim imageGate = new(6);
+
+    /// <summary>A page from the site in use, and that site, for resolving its links. <paramref name="until"/> stops reading at a marker.</summary>
+    private Task<(string Root, string Html)> Page(string path, CancellationToken ct, string? until = null) =>
+        sites.Use(async root => (root, until == null ? await http.GetTextAsync(root + path, ct) : await http.GetTextUntilAsync(root + path, until, ct)), ct);
+
+    private static void ValidateId(string id)
+    {
+        if (!Regex.IsMatch(id, @"^\d{1,12}$")) throw new ArgumentException("番剧 ID 无效");
+    }
 
     public async Task<AnimeBadges> Badges(string id, CancellationToken ct)
     {
-        if (!Regex.IsMatch(id, @"^\d{1,12}$")) throw new ArgumentException("番剧 ID 无效");
-        var root = Root;
-        var key = $"badges:{root}:{id}";
+        ValidateId(id);
+        var key = $"badges:{id}";
         if (cache.TryGetValue<AnimeBadges>(key, out var hit)) return hit!;
         await badgeGate.WaitAsync(ct);
         try
         {
             if (cache.TryGetValue<AnimeBadges>(key, out hit)) return hit!;
-            var html = await http.GetTextAsync(root + "/Home/Bangumi/" + id, ct);
+            var (_, html) = await Page("/Home/Bangumi/" + id, ct);
             var result = MikanBadges.Parse(html, DateTimeOffset.UtcNow);
             cache.Set(key, result, TimeSpan.FromMinutes(10));
             return result;
@@ -37,10 +45,10 @@ public sealed class MikanService(StateStore store, HttpGateway http, IMemoryCach
     /// <summary>Bangumi subject linked from the Mikan detail page ("Bangumi番组计划链接"); null when the page has none.</summary>
     public async Task<int?> BangumiTvId(string id, CancellationToken ct)
     {
-        if (!Regex.IsMatch(id, @"^\d{1,12}$")) throw new ArgumentException("番剧 ID 无效");
-        var key = $"bgm:{Root}:{id}";
+        ValidateId(id);
+        var key = $"bgm:{id}";
         if (cache.TryGetValue<int?>(key, out var hit)) return hit;
-        var result = ParseBangumiTvId(await http.GetTextAsync(Root + "/Home/Bangumi/" + id, ct));
+        var result = ParseBangumiTvId((await Page("/Home/Bangumi/" + id, ct)).Html);
         cache.Set(key, result, result == null ? TimeSpan.FromHours(1) : TimeSpan.FromDays(1));
         return result;
     }
@@ -51,14 +59,24 @@ public sealed class MikanService(StateStore store, HttpGateway http, IMemoryCach
     public async Task<List<AnimeCard>> List(int? year, string? season, bool refresh, CancellationToken ct)
     {
         if (year is < 2000 or > 2200 || (season != null && !new[] { "春", "夏", "秋", "冬" }.Contains(season))) throw new ArgumentException("年份或季度无效");
-        var key = $"mikan:{Root}:{year}:{season}";
+        var key = $"mikan:{year}:{season}";
         if (!refresh && cache.TryGetValue<List<AnimeCard>>(key, out var existing)) return existing!;
-        var url = Root + (year.HasValue && season != null ? $"/Home/BangumiCoverFlowByDayOfWeek?year={year}&seasonStr={Uri.EscapeDataString(season)}" : "/");
-        var result = MikanCalendarParser.Parse(await http.GetTextAsync(url, ct), Root);
-        if (result.Count == 0) throw new InvalidDataException("Mikan 未返回番剧。可能是源站不可用或页面结构改变，请检查源站地址/代理。");
-        foreach (var card in result) cache.Set($"mikan-card:{Root}:{card.Id}", card, TimeSpan.FromHours(2));
+        var (root, html) = await Page(year.HasValue && season != null ? $"/Home/BangumiCoverFlowByDayOfWeek?year={year}&seasonStr={Uri.EscapeDataString(season)}" : "/", ct);
+        var result = MikanCalendarParser.Parse(html, root);
+        if (result.Count == 0) throw new InvalidDataException("Mikan 未返回番剧。可能是站点不可用或页面结构改变，请检查 Mikan 站点与网络代理。");
+        Remember(result);
         cache.Set(key, result, TimeSpan.FromHours(2));
         return result;
+    }
+
+    /// <summary>Detail takes the name from these cards when a title's page is hidden or redirects to the calendar; posters are then found without loading the page.</summary>
+    private void Remember(IEnumerable<AnimeCard> cards)
+    {
+        foreach (var card in cards)
+        {
+            cache.Set($"mikan-card:{card.Id}", card, TimeSpan.FromHours(2));
+            if (MikanCalendarParser.PosterPathOf(card.Image) is { } poster) cache.Set($"mikan-poster:{card.Id}", (string?)poster, TimeSpan.FromDays(1));
+        }
     }
 
     /// <summary>Bangumi whose names match the keyword, from the Mikan search page. Opening one uses <see cref="Detail"/> like a calendar card.</summary>
@@ -66,37 +84,35 @@ public sealed class MikanService(StateStore store, HttpGateway http, IMemoryCach
     {
         keyword = keyword?.Trim() ?? "";
         if (keyword.Length is < 1 or > 100) throw new ArgumentException("请输入 1 至 100 个字符的关键词");
-        var root = Root;
-        var key = $"mikan-search:{root}:{keyword}";
+        var key = $"mikan-search:{keyword}";
         if (!refresh && cache.TryGetValue<List<AnimeCard>>(key, out var hit)) return hit!;
         // The bangumi list comes before a table of up to ~1000 resources (several MB), so reading stops there.
-        var html = await http.GetTextUntilAsync(root + "/Home/Search?searchstr=" + Uri.EscapeDataString(keyword), "class=\"episode-table\"", ct);
+        var (root, html) = await Page("/Home/Search?searchstr=" + Uri.EscapeDataString(keyword), ct, "class=\"episode-table\"");
         var result = MikanCalendarParser.ParseSearch(html, root);
-        // Detail takes the name from these cards when a title's page is hidden or redirects to the calendar.
-        foreach (var card in result) cache.Set($"mikan-card:{root}:{card.Id}", card, TimeSpan.FromHours(2));
+        Remember(result);
         cache.Set(key, result, TimeSpan.FromMinutes(10));
         return result;
     }
 
     public async Task<AnimeDetail> Detail(string id, CancellationToken ct, bool generateAi = true)
     {
-        if (!Regex.IsMatch(id, @"^\d{1,12}$")) throw new ArgumentException("番剧 ID 无效");
-        var key = $"detail:{Root}:{id}";
+        ValidateId(id);
+        var key = $"detail:{id}";
         if (cache.TryGetValue<AnimeDetail>(key, out var cached)) return await Enrich(cached!, ct, generateAi);
         var doc = new HtmlDocument();
         // Some titles listed by search have no public page (HTTP 404), although their bangumi RSS still works.
         var hidden = false;
-        var html = "";
-        try { html = await http.GetTextAsync(Root + "/Home/Bangumi/" + id, ct); }
-        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound) { hidden = true; }
+        string root, html;
+        try { (root, html) = await Page("/Home/Bangumi/" + id, ct); }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound) { (root, html, hidden) = (await sites.Root(ct), "", true); }
         doc.LoadHtml(html);
         var name = Text(doc.DocumentNode.SelectSingleNode("//p[contains(@class,'bangumi-title')] | //div[contains(@class,'bangumi-title')] | //h1"));
         // Unreleased titles redirect to the calendar. Its <title> belongs to Mikan, not the anime.
         var isDetail = name.Length > 0;
         if (!isDetail)
         {
-            var card = MikanCalendarParser.Parse(doc.DocumentNode.OuterHtml, Root).FirstOrDefault(c => c.Id == id);
-            if (card == null) cache.TryGetValue<AnimeCard>($"mikan-card:{Root}:{id}", out card);
+            var card = MikanCalendarParser.Parse(doc.DocumentNode.OuterHtml, root).FirstOrDefault(c => c.Id == id);
+            if (card == null) cache.TryGetValue<AnimeCard>($"mikan-card:{id}", out card);
             if (card == null) throw new InvalidDataException("Mikan 暂未提供此番剧的详情，请刷新番剧日历或重新搜索后重试。");
             name = card.Name;
         }
@@ -107,14 +123,57 @@ public sealed class MikanService(StateStore store, HttpGateway http, IMemoryCach
             var link = group.SelectSingleNode(".//a[contains(@class,'mikan-rss')]");
             var title = Text(group.SelectSingleNode(".//a[not(contains(@class,'mikan-rss'))]"));
             var href = HtmlEntity.DeEntitize(link?.GetAttributeValue("href", "") ?? "");
-            if (title.Length > 0 && href.Length > 0 && Absolute(href) is { Length: > 0 } url) groups.Add(new(title, url));
+            if (title.Length > 0 && href.Length > 0 && Absolute(root, href) is { Length: > 0 } url) groups.Add(new(title, url));
         }
-        if (hidden) groups.Add(new("全部字幕组", Root + "/RSS/Bangumi?bangumiId=" + id));
+        if (hidden) groups.Add(new("全部字幕组", root + "/RSS/Bangumi?bangumiId=" + id));
+        if (isDetail && ParsePoster(doc) is { } poster) cache.Set($"mikan-poster:{id}", (string?)poster, TimeSpan.FromDays(1));
         TmdbInfo? tmdb = null;
         if (!string.IsNullOrWhiteSpace(store.Read().Settings.TmdbApiKey)) tmdb = await Tmdb(name, ct);
         var detail = new AnimeDetail(id, name, summary, groups, tmdb, null);
         cache.Set(key, detail, TimeSpan.FromMinutes(30));
         return await Enrich(detail, ct, generateAi);
+    }
+
+    /// <summary>Poster of a bangumi for subscription cards: from a calendar or search card seen earlier, otherwise from the top of its page.</summary>
+    public async Task<(byte[] Data, string Type)> Poster(string id, CancellationToken ct)
+    {
+        ValidateId(id);
+        var key = $"mikan-poster:{id}";
+        if (!cache.TryGetValue<string?>(key, out var path))
+        {
+            try
+            {
+                var doc = new HtmlDocument();
+                doc.LoadHtml((await Page("/Home/Bangumi/" + id, ct, "class=\"bangumi-title\"")).Html);
+                path = ParsePoster(doc);
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound) { path = null; }
+            cache.Set(key, path, path == null ? TimeSpan.FromHours(1) : TimeSpan.FromDays(1));
+        }
+        return path == null ? throw new FileNotFoundException("Mikan 没有这部番剧的海报") : await Image(path, ct);
+    }
+
+    /// <summary>div.bangumi-poster with style="background-image: url('/images/Bangumi/...')".</summary>
+    private static string? ParsePoster(HtmlDocument doc) =>
+        Regex.Match(doc.DocumentNode.SelectSingleNode("//div[contains(@class,'bangumi-poster')]")?.GetAttributeValue("style", "") ?? "", @"url\(\s*['""]?([^'"")]+)") is { Success: true } match
+            ? MikanCalendarParser.PosterPath(match.Groups[1].Value) : null;
+
+    /// <summary>A Mikan image, fetched from the site in use through the proxy, so browsers never contact Mikan directly. SVG and other non-raster content is refused.</summary>
+    public async Task<(byte[] Data, string Type)> Image(string? path, CancellationToken ct)
+    {
+        if (path == null || MikanCalendarParser.PosterPath(path) != path) throw new ArgumentException("图片地址无效");
+        var key = "mikan-image:" + path;
+        if (cache.TryGetValue<(byte[], string)>(key, out var hit)) return hit;
+        await imageGate.WaitAsync(ct);
+        try
+        {
+            if (cache.TryGetValue(key, out hit)) return hit;
+            var data = await sites.Use(root => http.GetBytesAsync(root + path, 4 * 1024 * 1024, ct), ct);
+            hit = (data, LibraryService.ImageExtension(data) is { } extension ? LibraryService.ContentType(extension) : throw new InvalidDataException("Mikan 返回的不是图片"));
+            cache.Set(key, hit, new MemoryCacheEntryOptions { SlidingExpiration = TimeSpan.FromMinutes(30), AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(6) });
+            return hit;
+        }
+        finally { imageGate.Release(); }
     }
 
     private async Task<AnimeDetail> Enrich(AnimeDetail detail, CancellationToken ct, bool generateAi)

@@ -12,6 +12,25 @@ public static class Validation
         return uri;
     }
 
+    /// <summary>Trims, deduplicates and checks the Mikan site list. Sites are origins: Mikan pages link to root-relative paths.</summary>
+    public static List<string> MikanSites(IEnumerable<string?>? sites)
+    {
+        var list = new List<string>();
+        foreach (var raw in sites ?? [])
+        {
+            var value = raw?.Trim().TrimEnd('/') ?? "";
+            if (value.Length == 0) continue;
+            var uri = HttpUrl(value);
+            if (uri.AbsolutePath != "/" || uri.Query.Length > 0 || value.Contains('#'))
+                throw new ArgumentException("Mikan 站点只需填写协议和域名（可带端口），例如 https://mikanani.me");
+            var origin = uri.GetLeftPart(UriPartial.Authority);
+            if (!list.Contains(origin, StringComparer.OrdinalIgnoreCase)) list.Add(origin);
+        }
+        if (list.Count == 0) throw new ArgumentException("请至少填写一个 Mikan 站点");
+        if (list.Count > 10) throw new ArgumentException("Mikan 站点最多 10 个");
+        return list;
+    }
+
     public static string Segment(string value)
     {
         var result = Regex.Replace(value.Trim(), "[\\x00-\\x1f<>:\"/\\\\|?*]", "_").Trim('.', ' ');
@@ -30,7 +49,8 @@ public static class Validation
     public static void Subscription(Subscription s, AppState state)
     {
         HttpUrl(s.Url);
-        if (string.IsNullOrWhiteSpace(s.Name)) throw new ArgumentException("订阅名称不能为空");
+        s.Name = s.Name?.Trim() ?? "";
+        if (s.Name.Length == 0) throw new ArgumentException("订阅名称不能为空");
         if (!state.Nodes.Any(n => n.Id == s.NodeId)) throw new ArgumentException("订阅节点不存在");
         if (s.Season is < 0 or > 999) throw new ArgumentException("季度应在 0 到 999 之间");
         if (s.IsFilterRegex)

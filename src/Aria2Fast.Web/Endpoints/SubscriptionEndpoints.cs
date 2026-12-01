@@ -1,4 +1,6 @@
-﻿using Aria2Fast.Web.Infrastructure;
+﻿using System.Text.Json;
+using System.Text.Json.Nodes;
+using Aria2Fast.Web.Infrastructure;
 using Aria2Fast.Web.Models;
 using Aria2Fast.Web.Services;
 
@@ -8,9 +10,29 @@ public static class SubscriptionEndpoints
 {
     public static void MapSubscriptions(this RouteGroupBuilder api)
     {
-        api.MapGet("/subscriptions", (StateStore store) => store.Read().Subscriptions);
-        api.MapPost("/subscriptions", (Subscription input, StateStore store) =>
+        api.MapGet("/subscriptions", (StateStore store, LibraryStore library) =>
         {
+            // Posters to try in order: the Mikan bangumi's, then the media library's for works it matched from this subscription.
+            var libraryPosters = library.Read().Series.Where(s => s.SubscriptionId != null && s.Metadata is { PosterFile.Length: > 0 })
+                .GroupBy(s => s.SubscriptionId!).ToDictionary(g => g.Key, g => LibraryService.PosterUrl(g.First()));
+            return store.Read().Subscriptions.Select(s =>
+            {
+                var item = JsonSerializer.SerializeToNode(s, StateStore.Json)!.AsObject();
+                item["posters"] = new JsonArray(new[] { s.MikanId == null ? null : $"/api/anime/{s.MikanId}/poster", libraryPosters.GetValueOrDefault(s.Id) }
+                    .OfType<string>().Select(x => (JsonNode)x).ToArray());
+                return item;
+            });
+        });
+        api.MapPost("/subscriptions", async (Subscription input, StateStore store, FeedService feeds, CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(input.Name))
+            {
+                Validation.HttpUrl(input.Url);
+                FeedPreview? feed = null;
+                try { feed = await feeds.Fetch(input.Url, ct); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { }
+                input.Name = SubscriptionService.SuggestName(input.Url, feed);
+            }
             Validation.Subscription(input, store.Read());
             store.Update(s =>
             {
@@ -28,7 +50,8 @@ public static class SubscriptionEndpoints
             });
             return input;
         });
-        api.MapDelete("/subscriptions/{id}", (string id, StateStore store) => { store.Update(s => s.Subscriptions.RemoveAll(x => x.Id == id)); return Results.Ok(); });
+        api.MapGet("/subscriptions/{id}/files", (string id, SubscriptionFiles files, CancellationToken ct) => files.List(id, ct));
+        api.MapDelete("/subscriptions/{id}", (string id, bool? deleteFiles, SubscriptionFiles files, CancellationToken ct) => files.Delete(id, deleteFiles ?? false, ct));
         api.MapPost("/subscriptions/check", (CheckRequest input, SubscriptionService service, CancellationToken ct) => service.Check(input.Id, ct));
         api.MapPost("/subscriptions/{id}/redownload", (string id, SubscriptionService service, CancellationToken ct) => service.Check(id, ct, redownload: true));
         api.MapPost("/subscriptions/preview", async (PreviewRequest input, FeedService feeds, CancellationToken ct) =>

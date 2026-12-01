@@ -46,14 +46,15 @@ public sealed class RssSearchSource(string id, string name, string baseUrl, List
         ["acgnx"] = ("末日动漫", "https://share.acgnx.se"),
     };
 
-    public static List<IAnimeSearchSource> Enabled(WebSettings web)
+    /// <param name="mikanRoot">The Mikan site in use; defaults to the first configured one.</param>
+    public static List<IAnimeSearchSource> Enabled(WebSettings web, string? mikanRoot = null)
     {
         var settings = web.AnimeSources;
         string Root(string id, SearchSourceConfig config) => string.IsNullOrWhiteSpace(config.BaseUrl) ? Defaults[id].DefaultUrl : config.BaseUrl.Trim();
         var list = new List<IAnimeSearchSource>();
         // Mikan shares the calendar's site address. Its bangumi matches come from MikanService.Search.
         if (settings.Mikan.Enabled)
-            list.Add(new RssSearchSource("mikan", "Mikan", web.MikanBaseUrl, [], [],
+            list.Add(new RssSearchSource("mikan", "Mikan", mikanRoot ?? web.MikanSites.FirstOrDefault() ?? WebSettings.DefaultMikanSites[0], [], [],
                 (root, q, _, _) => $"{root}/RSS/Search?searchstr={q}"));
         if (settings.AcgRip.Enabled)
             list.Add(new RssSearchSource("acgrip", Defaults["acgrip"].Name, Root("acgrip", settings.AcgRip),

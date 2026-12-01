@@ -11,6 +11,22 @@ public static class AnimeEndpoints
         api.MapGet("/anime", (int? year, string? season, bool? refresh, MikanService mikan, CancellationToken ct) => mikan.List(year, season, refresh ?? false, ct));
         api.MapGet("/anime/{id}", (string id, bool? generateAi, MikanService mikan, CancellationToken ct) => mikan.Detail(id, ct, generateAi ?? true));
         api.MapGet("/anime/{id}/badges", (string id, MikanService mikan, CancellationToken ct) => mikan.Badges(id, ct));
+        // Posters come through this server, from the Mikan site in use and through the proxy. Their addresses never change, so browsers may keep them.
+        api.MapGet("/anime/image", async (string? path, MikanService mikan, HttpContext context, CancellationToken ct) =>
+        {
+            var (data, type) = await mikan.Image(path, ct);
+            context.Response.Headers.CacheControl = "private, max-age=604800";
+            return Results.File(data, type);
+        });
+        api.MapGet("/anime/{id}/poster", async (string id, MikanService mikan, HttpContext context, CancellationToken ct) =>
+        {
+            var (data, type) = await mikan.Poster(id, ct);
+            context.Response.Headers.CacheControl = "private, max-age=86400";
+            return Results.File(data, type);
+        });
+        // Waits for a check in progress, so the settings page shows its result.
+        api.MapGet("/mikan/sites", async (MikanSites sites, CancellationToken ct) => { await sites.Root(ct); return sites.Status(); });
+        api.MapPost("/mikan/sites/check", (MikanSites sites, CancellationToken ct) => sites.Recheck(ct));
         api.MapPost("/anime/{id}/review", async (string id, bool? refresh, MikanService mikan, AiService ai, CancellationToken ct) =>
         {
             if (!System.Text.RegularExpressions.Regex.IsMatch(id, @"^\d{1,12}$")) throw new ArgumentException("番剧 ID 无效");

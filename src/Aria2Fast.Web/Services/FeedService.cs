@@ -10,11 +10,18 @@ using Aria2Fast.Web.Services.Sources;
 
 namespace Aria2Fast.Web.Services;
 
-public sealed partial class FeedService(HttpGateway http, StateStore store)
+public sealed partial class FeedService(HttpGateway http, StateStore store, MikanSites mikan)
 {
-    // Torznab subscription URLs are stored without the API key; it is added only for the outgoing request.
-    public async Task<FeedPreview> Fetch(string url, CancellationToken ct = default) =>
-        Parse(await http.GetTextAsync(TorznabUrls.WithApiKey(url, store.Read().Settings), ct), url);
+    public async Task<FeedPreview> Fetch(string url, CancellationToken ct = default)
+    {
+        var settings = store.Read().Settings;
+        // Mikan feeds are read from the site in use, whichever Mikan address the subscription was saved with.
+        if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && MikanSites.IsMikan(uri, settings))
+            return await mikan.Use(root => Get(MikanSites.Move(uri, root).AbsoluteUri), ct);
+        return await Get(url);
+        // Torznab subscription URLs are stored without the API key; it is added only for the outgoing request.
+        async Task<FeedPreview> Get(string target) => Parse(await http.GetTextAsync(TorznabUrls.WithApiKey(target, settings), ct), target);
+    }
 
     public static FeedPreview Parse(string xml, string baseUrl)
     {

@@ -1,4 +1,4 @@
-"""Exercise Mikan failover against local sites and the real bundled aria2."""
+"""Exercise Mikan torrent failover across the site list against local sites and the real bundled aria2."""
 import hashlib
 import json
 import threading
@@ -50,11 +50,15 @@ def main():
     _, _, api, cleanup, data = start_app(True)
     try:
         settings = api('/state')['settings']
-        assert settings['mikanFallbackUrl'] == 'https://mikanani.me'
-        settings.update(mikanBaseUrl=origins[0], mikanFallbackUrl=origins[1])
+        # Neither local site serves a Mikan home page, so the site check keeps the list order: primary first.
+        settings['mikanSites'] = origins
         api('/settings', 'PUT', settings)
-        assert api('/state')['settings']['mikanFallbackUrl'] == origins[1]
+        assert api('/state')['settings']['mikanSites'] == origins
         path = '/Download/20260804/test.torrent?test=1'
+
+        def hits(site):
+            # Site checks also request '/'; only torrent requests count here.
+            return [r for r in site.requests if r == path]
 
         def add():
             return api('/tasks', 'POST', {'urls': [origins[0] + path], 'nodeId': 'local',
@@ -71,31 +75,31 @@ def main():
 
         for mode in ['html', 'error', 'invalid', 'disconnect', 'large']:
             primary.mode = mode
-            previous = len(backup.requests)
+            previous = len(hits(backup))
             check(add())
-            assert len(backup.requests) == previous + 1 and backup.requests[-1] == path
+            assert len(hits(backup)) == previous + 1
             print('PASS fallback on ' + mode)
         primary.mode = 'valid'
-        previous = len(backup.requests)
+        previous = len(hits(backup))
         check(add())
-        assert len(backup.requests) == previous
+        assert len(hits(backup)) == previous
         print('PASS primary success does not contact backup')
         primary.mode = backup.mode = 'html'
         failed = add()
         assert failed['gid'] is None and all(str(s.server_port) in failed['error'] for s in sites), failed
         print('PASS both failures reported without creating a task')
-        settings['mikanFallbackUrl'] = ''
+        settings['mikanSites'] = [origins[0]]
         api('/settings', 'PUT', settings)
-        previous = len(backup.requests)
-        assert add()['error'] and len(backup.requests) == previous
-        print('PASS blank backup disables fallback')
-        settings['mikanFallbackUrl'] = origins[0]
+        previous = len(hits(backup))
+        assert add()['error'] and len(hits(backup)) == previous
+        print('PASS a single site disables fallback')
+        settings['mikanSites'] = [origins[0], origins[0] + '/']
         api('/settings', 'PUT', settings)
-        previous = len(primary.requests)
-        assert add()['error'] and len(primary.requests) == previous + 1
+        previous = len(hits(primary))
+        assert add()['error'] and len(hits(primary)) == previous + 1
         print('PASS same site is only attempted once')
         primary.mode, backup.mode = 'error', 'valid'
-        settings['mikanFallbackUrl'] = origins[1]
+        settings['mikanSites'] = origins
         api('/settings', 'PUT', settings)
         node = next(n for n in api('/state')['nodes'] if n['id'] == 'local')
         body = json.dumps({'jsonrpc': '2.0', 'id': 'old-task', 'method': 'aria2.addUri',

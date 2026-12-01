@@ -17,11 +17,9 @@ public sealed class TorrentDownloadService(HttpGateway http)
 {
     public const int MaxBytes = 16 * 1024 * 1024;
     private const int MaxRedirects = 5;
-    private static readonly string[] MikanHosts = ["mikanani.tv", "mikanani.me", "mikanime.tv"];
 
-    public static bool IsMikan(Uri uri, WebSettings settings) => uri.Scheme is "http" or "https"
-        && uri.AbsolutePath.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase)
-        && (MikanHosts.Contains(uri.Host, StringComparer.OrdinalIgnoreCase) || SameSite(uri, settings.MikanBaseUrl) || SameSite(uri, settings.MikanFallbackUrl));
+    public static bool IsMikan(Uri uri, WebSettings settings) =>
+        uri.AbsolutePath.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase) && MikanSites.IsMikan(uri, settings);
 
     /// <summary>Mikan torrents are always prefetched; other .torrent links and Torznab indexer links follow the ProxyTorrentDownloads switch.</summary>
     public static bool Matches(Uri uri, WebSettings settings) => uri.Scheme is "http" or "https"
@@ -31,14 +29,12 @@ public sealed class TorrentDownloadService(HttpGateway http)
     private static bool SameSite(Uri uri, string? site) =>
         !string.IsNullOrWhiteSpace(site) && Uri.TryCreate(site, UriKind.Absolute, out var other) && uri.Authority.Equals(other.Authority, StringComparison.OrdinalIgnoreCase);
 
-    public async Task<PrefetchedTorrent> Fetch(Uri source, WebSettings settings, CancellationToken ct)
+    /// <param name="mikanSites">For Mikan torrents: the sites to try in order, the one in use first. The torrent's own site is tried last.</param>
+    public async Task<PrefetchedTorrent> Fetch(Uri source, WebSettings settings, CancellationToken ct, IReadOnlyList<string>? mikanSites = null)
     {
-        var urls = new List<Uri> { source };
-        if (IsMikan(source, settings) && !string.IsNullOrWhiteSpace(settings.MikanFallbackUrl))
-        {
-            var backup = new UriBuilder(Validation.HttpUrl(settings.MikanFallbackUrl)) { Path = source.AbsolutePath, Query = source.Query, Fragment = "" }.Uri;
-            if (backup != source) urls.Add(backup);
-        }
+        var urls = IsMikan(source, settings)
+            ? (mikanSites ?? settings.MikanSites).Select(site => MikanSites.Move(source, site)).Append(source).Distinct().ToList()
+            : [source];
         var failures = new List<string>();
         var unreachable = true;
         foreach (var url in urls)

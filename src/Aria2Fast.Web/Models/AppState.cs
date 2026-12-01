@@ -1,4 +1,5 @@
-﻿using Aria2Fast.Service;
+﻿using System.Text.Json.Serialization;
+using Aria2Fast.Service;
 
 namespace Aria2Fast.Web.Models;
 
@@ -17,7 +18,7 @@ public sealed class AppState
     public string PasswordHash { get; set; } = "";
 }
 
-public sealed class WebSettings
+public sealed class WebSettings : IJsonOnDeserialized
 {
     public bool LocalEnabled { get; set; } = true;
     public string Aria2Executable { get; set; } = "";
@@ -29,8 +30,27 @@ public sealed class WebSettings
     public int TrackerUpdateHours { get; set; } = 24;
     public string DownloadDirectory { get; set; } = "";
     public int SubscriptionIntervalMinutes { get; set; } = 15;
-    public string MikanBaseUrl { get; set; } = "https://mikanime.tv";
-    public string MikanFallbackUrl { get; set; } = "https://mikanani.me";
+    public static readonly string[] DefaultMikanSites = ["https://mikanime.tv", "https://mikanani.me"];
+    /// <summary>
+    /// Mikan sites (origins) in order of preference. The first one that answers serves every Mikan request:
+    /// pages, posters, search, RSS and torrents. See <see cref="Services.MikanSites"/>.
+    /// </summary>
+    public List<string> MikanSites { get => mikanSites; set => mikanSites = value ?? [.. DefaultMikanSites]; }
+    private List<string> mikanSites = [.. DefaultMikanSites];
+    /// <summary>Earlier versions kept a main site and a torrent fallback. Read from old state files, folded into MikanSites, never written.</summary>
+    [JsonPropertyName("mikanBaseUrl"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LegacyMikanBaseUrl { get; set; }
+    [JsonPropertyName("mikanFallbackUrl"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LegacyMikanFallbackUrl { get; set; }
+
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        if (LegacyMikanBaseUrl == null && LegacyMikanFallbackUrl == null) return;
+        var sites = new[] { LegacyMikanBaseUrl, LegacyMikanFallbackUrl }.Select(s => s?.Trim().TrimEnd('/') ?? "").Where(s => s.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (sites.Count > 0) MikanSites = sites;
+        LegacyMikanBaseUrl = LegacyMikanFallbackUrl = null;
+    }
     public string ProxyUrl { get; set; } = "";
     /// <summary>Fetch .torrent and Torznab download links on the server (through ProxyUrl) before submitting them to aria2. Mikan links are always fetched this way.</summary>
     public bool ProxyTorrentDownloads { get; set; } = true;
@@ -130,7 +150,7 @@ public sealed class LibrarySettings
 public sealed class AnimeSourcesSettings
 {
     // Setters tolerate null from older clients or hand-edited state files.
-    /// <summary>Mikan bangumi and resource search. Requests go to <see cref="WebSettings.MikanBaseUrl"/>; BaseUrl is not used.</summary>
+    /// <summary>Mikan bangumi and resource search. Requests go to the Mikan site in use (<see cref="WebSettings.MikanSites"/>); BaseUrl is not used.</summary>
     public SearchSourceConfig Mikan { get => mikan; set => mikan = value ?? new(); }
     public SearchSourceConfig AcgRip { get => acgRip; set => acgRip = value ?? new(); }
     public SearchSourceConfig Nyaa { get => nyaa; set => nyaa = value ?? new(); }

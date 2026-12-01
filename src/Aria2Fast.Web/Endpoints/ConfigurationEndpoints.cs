@@ -16,7 +16,7 @@ public static class ConfigurationEndpoints
         });
         api.MapPut("/desktop/autostart", (DesktopStartup input, DesktopService desktop) => { desktop.SetAutoStart(input.Enabled); return desktop.Status(); });
         api.MapPost("/desktop/shortcut", async (DesktopService desktop, CancellationToken ct) => new { path = await desktop.CreateShortcut(ct) });
-        api.MapPut("/settings", async (WebSettings input, StateStore store, LocalAriaService local, AriaRpc rpc, LibraryService library, CancellationToken ct) =>
+        api.MapPut("/settings", async (WebSettings input, StateStore store, LocalAriaService local, AriaRpc rpc, LibraryService library, MikanSites mikan, CancellationToken ct) =>
         {
             if (input.SubscriptionIntervalMinutes is < 1 or > 1440 || input.LocalRpcPort is < 1024 or > 65535) throw new ArgumentException("轮询间隔或 RPC 端口无效");
             if (input.Library.ScanIntervalMinutes is < 5 or > 1440) throw new ArgumentException("媒体库扫描间隔应在 5 至 1440 分钟之间");
@@ -29,9 +29,8 @@ public static class ConfigurationEndpoints
             input.DeepSeekApiKey = input.DeepSeekApiKey?.Trim() ?? "";
             input.FetchProvider = string.IsNullOrWhiteSpace(input.FetchProvider) ? "direct" : input.FetchProvider.Trim().ToLowerInvariant();
             if (input.FetchProvider is not ("direct" or "deepseek")) throw new ArgumentException("不支持的网页读取方式");
-            input.MikanFallbackUrl = input.MikanFallbackUrl?.Trim() ?? "";
-            if (input.MikanFallbackUrl.Length > 0) Validation.HttpUrl(input.MikanFallbackUrl);
-            Validation.HttpUrl(input.MikanBaseUrl); Validation.HttpUrl(input.PushEndpoint);
+            input.MikanSites = Validation.MikanSites(input.MikanSites);
+            Validation.HttpUrl(input.PushEndpoint);
             Validation.HttpUrl(input.BarkEndpoint);
             input.PublicUrl = input.PublicUrl?.Trim().TrimEnd('/') ?? "";
             if (input.PublicUrl.Length > 0 && (Validation.HttpUrl(input.PublicUrl).Query.Length > 0 || input.PublicUrl.Contains('#')))
@@ -70,6 +69,8 @@ public static class ConfigurationEndpoints
             });
             // The download directory or library switches may have changed.
             if (input.Library.Enabled) library.RequestScan();
+            // Check the Mikan sites again in the background if they or the proxy changed.
+            _ = mikan.Root(CancellationToken.None);
             return Results.Ok(new { ok = true });
         });
         api.MapGet("/local/diagnostics", (LocalDiagnostics diagnostics, CancellationToken ct) => diagnostics.Inspect(ct));
