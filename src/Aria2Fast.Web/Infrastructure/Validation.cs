@@ -97,13 +97,26 @@ public static class Validation
 
     public static void Transcoding(LibrarySettings settings)
     {
-        settings.FfmpegPath = settings.FfmpegPath?.Trim().Trim('"') ?? "";
-        if (settings.FfmpegPath.IndexOfAny(['\n', '\r', '\0']) >= 0) throw new ArgumentException("ffmpeg 路径无效");
+        settings.FfmpegPath = FfmpegPath(settings.FfmpegPath);
         if (!Services.FfmpegService.Encoders.Contains(settings.VideoEncoder)) throw new ArgumentException("不支持的视频编码器");
         if (settings.MaxHeight is not (0 or 480 or 720 or 1080 or 1440 or 2160)) throw new ArgumentException("转码分辨率无效");
         if (settings.MaxTranscodes is < 1 or > 8) throw new ArgumentException("同时转码数应在 1 至 8 之间");
-        settings.VaapiDevice = string.IsNullOrWhiteSpace(settings.VaapiDevice) ? "/dev/dri/renderD128" : settings.VaapiDevice.Trim();
-        if (!settings.VaapiDevice.StartsWith("/dev/", StringComparison.Ordinal) || settings.VaapiDevice.Contains("..")) throw new ArgumentException("VAAPI 设备应为 /dev/ 下的路径");
+        settings.VaapiDevice = VaapiDevice(settings.VaapiDevice);
+    }
+
+    public static string FfmpegPath(string? path)
+    {
+        path = path?.Trim().Trim('"') ?? "";
+        if (path.IndexOfAny(['\n', '\r', '\0']) >= 0) throw new ArgumentException("ffmpeg 路径无效");
+        return path;
+    }
+
+    public static string VaapiDevice(string? device)
+    {
+        device = string.IsNullOrWhiteSpace(device) ? "/dev/dri/renderD128" : device.Trim();
+        if (!device.StartsWith("/dev/", StringComparison.Ordinal) || device.Contains("..") || device.IndexOfAny(['\n', '\r', '\0']) >= 0)
+            throw new ArgumentException("VAAPI 设备应为 /dev/ 下的路径");
+        return device;
     }
 
     public static string LocalFile(string root, string path)

@@ -63,6 +63,8 @@ public static class LibraryEndpoints
             return new { status.Available, status.Ffmpeg, status.Ffprobe, status.Version, status.Encoders, status.Error, enabled = store.Read().Settings.Library.Transcoding, download = downloader.Info() };
         });
         api.MapPost("/library/ffmpeg/test", (EncoderRequest input, FfmpegService ffmpeg, CancellationToken ct) => ffmpeg.Test(input.Encoder, ct));
+        api.MapPost("/library/ffmpeg/test-decode", (DecodeTestRequest? input, FfmpegService ffmpeg, CancellationToken ct) =>
+            ffmpeg.TestHardwareDecode(input?.FfmpegPath, input?.VaapiDevice, ct));
         // Static builds for this system, downloaded in the background into the data folder; the page polls the progress.
         api.MapPost("/library/ffmpeg/download", (FfmpegDownloader downloader) => downloader.Start());
         api.MapGet("/library/ffmpeg/download", (FfmpegDownloader downloader) => downloader.Status);
@@ -104,4 +106,5 @@ public static class LibraryEndpoints
     public sealed record ProgressRequest(double Position, double Duration, bool? Watched);
     public sealed record NumberRequest(double? Number, LibraryEpisodeKind Kind = LibraryEpisodeKind.Episode);
     public sealed record EncoderRequest(string Encoder);
+    public sealed record DecodeTestRequest(string? FfmpegPath, string? VaapiDevice);
 }

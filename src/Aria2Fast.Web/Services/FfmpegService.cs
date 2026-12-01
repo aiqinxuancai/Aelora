@@ -14,11 +14,16 @@ namespace Aria2Fast.Web.Services;
 public sealed class FfmpegService(StateStore store)
 {
     public static readonly string[] Encoders = ["libx264", "h264_nvenc", "h264_qsv", "h264_vaapi", "h264_videotoolbox", "h264_amf"];
+    private static readonly (string Method, string PixelFormat)[] HardwareDecodeBackends =
+        OperatingSystem.IsWindows() ? [("d3d11va", "d3d11"), ("cuda", "cuda")] :
+        OperatingSystem.IsLinux() ? [("vaapi", "vaapi"), ("cuda", "cuda")] :
+        OperatingSystem.IsMacOS() ? [("videotoolbox", "videotoolbox_vld")] : [];
     private readonly SemaphoreSlim gate = new(1);
     private (string Path, FfmpegStatus Status, DateTimeOffset Time)? cached;
 
     public sealed record FfmpegStatus(bool Available, string Ffmpeg, string Ffprobe, string Version, List<string> Encoders, string? Error);
     public sealed record ProcessResult(int ExitCode, string Output, string Error);
+    public sealed record HardwareDecodeResult(string Method, string Codec, double? Seconds, string? Error);
 
     /// <summary>Detection result, cached for five minutes or until the configured path changes.</summary>
     public async Task<FfmpegStatus> Status(CancellationToken ct, bool refresh = false)
@@ -28,7 +33,7 @@ public sealed class FfmpegService(StateStore store)
         await gate.WaitAsync(ct);
         try
         {
-            var status = await Detect(configured, Path.Combine(store.DataDirectory, "ffmpeg"), ct);
+            var status = await Detect(configured, ct);
             cached = (configured, status, DateTimeOffset.UtcNow);
             return status;
         }
@@ -43,11 +48,18 @@ public sealed class FfmpegService(StateStore store)
         return status.Available ? status : null;
     }
 
-    private static async Task<FfmpegStatus> Detect(string configured, string downloaded, CancellationToken ct)
+    private (string? Ffmpeg, string? Ffprobe) Locate(string configured) =>
+        Locate(configured, AppContext.BaseDirectory, Environment.GetEnvironmentVariable("PATH"), Path.Combine(store.DataDirectory, "ffmpeg"));
+
+    private static string MissingTools(string configured) => configured.Length > 0
+        ? "设置的位置没有同时找到 ffmpeg 和 ffprobe"
+        : "没有找到 ffmpeg 和 ffprobe：可点「下载 ffmpeg」自动下载，或安装后加入 PATH、在设置中填写所在位置";
+
+    private async Task<FfmpegStatus> Detect(string configured, CancellationToken ct)
     {
-        var (ffmpeg, ffprobe) = Locate(configured, AppContext.BaseDirectory, Environment.GetEnvironmentVariable("PATH"), downloaded);
+        var (ffmpeg, ffprobe) = Locate(configured);
         if (ffmpeg == null || ffprobe == null)
-            return new(false, "", "", "", [], configured.Length > 0 ? "设置的位置没有同时找到 ffmpeg 和 ffprobe" : "没有找到 ffmpeg 和 ffprobe：可点「下载 ffmpeg」自动下载，或安装后加入 PATH、在设置中填写所在位置");
+            return new(false, "", "", "", [], MissingTools(configured));
         try
         {
             var version = await Run(ffmpeg, ["-hide_banner", "-version"], ct, TimeSpan.FromSeconds(15));
@@ -108,6 +120,57 @@ public sealed class FfmpegService(StateStore store)
         var result = await Run(status.Ffmpeg, arguments, ct, TimeSpan.FromSeconds(90));
         if (result.ExitCode != 0) throw new InvalidOperationException(encoder + " 无法使用：" + Tail(result.Error));
         return new { encoder, seconds = Math.Round(watch.Elapsed.TotalSeconds, 2), status.Version };
+    }
+
+    public async Task<List<HardwareDecodeResult>> TestHardwareDecode(string? ffmpegPath, string? vaapiDevice, CancellationToken ct)
+    {
+        var settings = store.Read().Settings.Library;
+        var configured = Validation.FfmpegPath(ffmpegPath ?? settings.FfmpegPath);
+        var device = Validation.VaapiDevice(vaapiDevice ?? settings.VaapiDevice);
+        var (ffmpeg, _) = Locate(configured);
+        if (ffmpeg == null) throw new ArgumentException(MissingTools(configured));
+
+        var timeout = TimeSpan.FromSeconds(8);
+        var listing = await Run(ffmpeg, ["-hide_banner", "-hwaccels"], ct, timeout);
+        if (listing.ExitCode != 0) throw new InvalidOperationException("无法读取 ffmpeg 的硬解方式：" + Tail(listing.Error));
+        var methods = listing.Output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var backends = HardwareDecodeBackends.Where(backend => methods.Contains(backend.Method)).ToList();
+        if (backends.Count == 0) throw new ArgumentException("当前 ffmpeg 未启用本系统可测试的硬解方式");
+
+        // FFmpeg's VideoToolbox HEVC session can use Apple's software decoder. H.264 requires hardware on macOS.
+        (string Format, string Codec)[] samples = OperatingSystem.IsMacOS()
+            ? [("h264", "H.264")]
+            : [("h264", "H.264"), ("hevc", "HEVC 10-bit")];
+        var results = new List<HardwareDecodeResult>();
+        foreach (var (format, codec) in samples)
+        {
+            using var sample = typeof(FfmpegService).Assembly.GetManifestResourceStream($"Aria2Fast.Web.Services.MediaSamples.decode.{format}")
+                ?? throw new InvalidOperationException("缺少 " + codec + " 硬解测试样片");
+            var bytes = new byte[sample.Length];
+            sample.ReadExactly(bytes);
+            var source = "data:application/octet-stream;base64," + Convert.ToBase64String(bytes);
+            foreach (var (method, pixelFormat) in backends)
+            {
+                var arguments = new List<string>
+                {
+                    "-hide_banner", "-nostdin", "-v", "error", "-xerror", "-abort_on", "empty_output",
+                    "-hwaccel", method, "-hwaccel_output_format", pixelFormat
+                };
+                if (method == "vaapi") arguments.AddRange(["-hwaccel_device", device]);
+                // Requiring hardware frames without format conversion prevents a software fallback from passing.
+                arguments.AddRange(["-f", format, "-i", source, "-map", "0:v:0", "-c:v", "wrapped_avframe", "-pix_fmt", "+" + pixelFormat, "-f", "null", "-"]);
+                var watch = Stopwatch.StartNew();
+                try
+                {
+                    var result = await Run(ffmpeg, arguments, ct, timeout);
+                    results.Add(result.ExitCode == 0
+                        ? new(method, codec, Math.Round(watch.Elapsed.TotalSeconds, 2), null)
+                        : new(method, codec, null, Tail(result.Error.Replace(source, "测试样片"), 6)));
+                }
+                catch (TimeoutException ex) { results.Add(new(method, codec, null, ex.Message)); }
+            }
+        }
+        return results;
     }
 
     public static async Task<ProcessResult> Run(string file, IEnumerable<string> arguments, CancellationToken ct, TimeSpan timeout, string? workingDirectory = null)

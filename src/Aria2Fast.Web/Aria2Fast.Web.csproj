@@ -9,5 +9,6 @@
   <ItemGroup>
     <PackageReference Include="HtmlAgilityPack" Version="1.12.4" />
     <PackageReference Include="Aliyun.OSS.SDK.NetCore" Version="2.14.1" />
+    <EmbeddedResource Include="Services/MediaSamples/decode.h264;Services/MediaSamples/decode.hevc" />
   </ItemGroup>
 </Project>

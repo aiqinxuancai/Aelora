@@ -93,6 +93,7 @@
 - **Docker**：默认镜像不含 ffmpeg，请改用带 ffmpeg 的镜像 `ghcr.io/aiqinxuancai/aria2fast.web:latest-ffmpeg`（每个版本另有 `x.y.z-ffmpeg`），见下文「Docker 与显卡」。
 - **自动下载**：在「设置中心 → 媒体库 → 转码」点「下载 ffmpeg」，按本机系统和处理器下载静态版本：Windows 用 [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) 的 release essentials（x64，Windows on Arm 也能运行；优先从 gyan 在 [GitHub](https://github.com/GyanD/codexffmpeg/releases) 上的发布下载，国内通常快得多，GitHub 连不上、长时间没有数据或校验失败时改从 gyan.dev 下载），Linux 与 macOS（x64 / arm64）用 [ffmpeg.martin-riedl.de](https://ffmpeg.martin-riedl.de/) 的静态构建。下载经「网络代理地址」发出，每个压缩包都按公布的 SHA256 校验（GitHub 的文件摘要，或文件旁的 `.sha256`），全部校验通过才替换已有的版本；设置页显示下载进度。文件保存在数据目录的 `ffmpeg` 文件夹（Docker 中是 `/data/ffmpeg`，更新镜像后仍然保留）。「ffmpeg 位置」留空时优先使用下载的版本，其次才是程序目录和 PATH；删除该文件夹即可改回原来的 ffmpeg。下载的静态版本适合 CPU 转码，Docker 中需要 VAAPI 等硬件编码时，仍建议使用带 ffmpeg 的镜像。
 - 设置页的「检测 ffmpeg」会显示版本、所在位置和可用的 H.264 编码器，「测试编码器」用所选编码器转码 2 秒测试画面，用来确认硬件编码是否可用。
+- 「测试硬解」用当前填写的 ffmpeg 位置和 VAAPI 设备实际解码内置样片，可在保存设置前运行。Windows 用 D3D11VA 或 CUDA，Linux 用 VAAPI 或 CUDA，分别显示 H.264 与 HEVC 10-bit 的结果。macOS 用 VideoToolbox 测试 H.264。页面显示当前 FFmpeg 支持的硬解方式的测试耗时或错误信息。
 
 ### Docker 与显卡
 
@@ -322,6 +323,7 @@ NFO 包含标题、原名、简介、首播 / 上映日期、年份、评分、�
 | POST / DELETE | `/api/library/episodes/{id}/number` | `{"number": 12.5, "kind": "Special"}` 修改集数和类型；DELETE 恢复按文件名识别 |
 | GET | `/api/library/ffmpeg?refresh=true` | ffmpeg 检测结果：是否可用、路径、版本、可用的 H.264 编码器 |
 | POST | `/api/library/ffmpeg/test` | `{"encoder": "h264_nvenc"}` 用该编码器转码 2 秒测试画面 |
+| POST | `/api/library/ffmpeg/test-decode` | 接受可选的 `ffmpegPath`、`vaapiDevice`，返回各硬解方式的样片测试结果 |
 | GET | `/api/library/episodes/{id}/media` | ffprobe 读出的封装、时长、画面（编码、位深、分辨率、浏览器检测用的编码名）、音轨、字幕和字体；未启用转码或没有 ffmpeg 时 `available` 为 false |
 | GET | `/api/library/episodes/{id}/subtitles/embedded/{n}` | 第 n 条流（内封文字字幕）转换为 WebVTT |
 | POST | `/api/library/episodes/{id}/hls` | `{"mode": "copy"}`（转封装）或 `{"mode": "transcode", "height": 720, "audio": 2, "burn": "embedded:4"}` 创建播放会话，返回 HLS 播放列表地址 |

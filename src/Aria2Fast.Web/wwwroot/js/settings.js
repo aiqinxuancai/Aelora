@@ -81,6 +81,25 @@ export async function settings(){
     await followDownload();
   },e.currentTarget);
   $('#ffmpeg-test').onclick=e=>run(async()=>{await save();const r=await api('/library/ffmpeg/test','POST',{encoder:$('[name=libraryVideoEncoder]').value});toast('编码器可用 · 2 秒测试画面用时 '+r.seconds+' 秒');},e.currentTarget);
+  const decodeStatus=$('#ffmpeg-decode-status');
+  $('#ffmpeg-decode-test').onclick=e=>run(async()=>{
+    decodeStatus.hidden=false;
+    decodeStatus.classList.remove('error-text');
+    decodeStatus.textContent='正在测试服务器硬件解码…';
+    try{
+      const results=await api('/library/ffmpeg/test-decode','POST',{
+        ffmpegPath:$('[name=libraryFfmpegPath]').value,
+        vaapiDevice:$('[name=libraryVaapiDevice]').value
+      });
+      decodeStatus.textContent=results.map(({method,codec,seconds,error})=>
+        (method==='videotoolbox'?'VideoToolbox':method.toUpperCase())+' · '+codec+' · '+(error?'失败 · '+error:'通过 · '+seconds+' 秒')
+      ).join('\n');
+      decodeStatus.classList.toggle('error-text',results.every(r=>r.error));
+    }catch(error){
+      decodeStatus.classList.add('error-text');
+      decodeStatus.textContent='硬解测试失败：'+error.message;
+    }
+  },e.currentTarget);
   $('#library-scan').onclick=e=>run(async()=>{await save();const r=await api('/library/scan','POST');showLibrary(r);toast('扫描完成 · '+r.series+' 部作品，'+r.episodes+' 个视频'+(r.fetchMetadata?'；海报与简介将在后台获取':''));},e.currentTarget);
   $('#oss-upload').onclick=e=>run(async()=>{if(!confirm('用当前订阅覆盖 OSS 中的备份对象？'))return;await save();await api('/backup/oss/upload','POST');toast('已上传 OSS');},e.target);
   $('#oss-download').onclick=e=>run(async()=>{await save();const r=await api('/backup/oss/download','POST');toast('已合并 '+r.imported+' 条订阅');},e.target);
@@ -137,8 +156,13 @@ function librarySection(s){
     '<label>视频编码器<select name="libraryVideoEncoder">'+ENCODERS.map(([v,n])=>'<option value="'+v+'"'+((l.videoEncoder||'libx264')===v?' selected':'')+'>'+n+'</option>').join('')+'</select></label>'+
     '<label>转码分辨率上限<select name="libraryMaxHeight">'+[[1080,'1080p'],[720,'720p'],[480,'480p'],[1440,'1440p'],[2160,'2160p'],[0,'不限制（保持原始）']].map(([v,n])=>'<option value="'+v+'"'+((l.maxHeight??1080)===v?' selected':'')+'>'+n+'</option>').join('')+'</select></label>'+
     field('同时转码的视频数','libraryMaxTranscodes',l.maxTranscodes||2,'number','min="1" max="8"')+field('VAAPI 设备（Linux）','libraryVaapiDevice',l.vaapiDevice||'/dev/dri/renderD128','text')+'</div>'+
-    '<div class="backup-actions" style="margin-top:12px"><button type="button" id="ffmpeg-detect" class="secondary-action"><span>🔍</span><div><strong>检测 ffmpeg</strong><small>保存设置并查找 ffmpeg 与 ffprobe</small></div></button><button type="button" id="ffmpeg-test" class="secondary-action"><span>⚡</span><div><strong>测试编码器</strong><small>用所选编码器转码 2 秒测试画面</small></div></button><button type="button" id="ffmpeg-download" class="secondary-action" disabled><span>⬇</span><div><strong>下载 ffmpeg</strong><small id="ffmpeg-download-note">正在读取适合本机的版本…</small></div></button></div>'+
+    '<div class="backup-actions" style="margin-top:12px">'+
+    '<button type="button" id="ffmpeg-detect" class="secondary-action"><span>🔍</span><div><strong>检测 ffmpeg</strong><small>保存设置并查找 ffmpeg 与 ffprobe</small></div></button>'+
+    '<button type="button" id="ffmpeg-test" class="secondary-action"><span>⚡</span><div><strong>测试编码器</strong><small>用所选编码器转码 2 秒测试画面</small></div></button>'+
+    '<button type="button" id="ffmpeg-decode-test" class="secondary-action"><span>🎞</span><div><strong>测试硬解</strong><small>用内置样片验证服务器硬件解码</small></div></button>'+
+    '<button type="button" id="ffmpeg-download" class="secondary-action" disabled><span>⬇</span><div><strong>下载 ffmpeg</strong><small id="ffmpeg-download-note">正在读取适合本机的版本…</small></div></button></div>'+
     '<p id="ffmpeg-status" class="hint" role="status" aria-live="polite">正在检测 ffmpeg…</p>'+
+    '<p id="ffmpeg-decode-status" class="hint pre" role="status" aria-live="polite" hidden></p>'+
     '<p class="hint">播放时先判断浏览器能否直接播放；不能时，画面编码浏览器支持就只转封装（几乎不占 CPU），否则转码为 H.264。没有 ffmpeg 时只能直接播放原文件或用外部播放器，也可以点「下载 ffmpeg」自动下载适合本机系统和处理器的静态版本（校验 SHA256 后保存到数据目录，Docker 中更新镜像后仍然保留）。硬件编码器需要对应的显卡驱动，Docker 中还要映射 /dev/dri 等设备；需要 VAAPI 时建议使用带 ffmpeg 的镜像。</p></div></section>';
 }
 const CATEGORIES=[['Anime','番剧'],['Series','剧集'],['Movie','电影']];

@@ -766,11 +766,32 @@ def check_transcoding(api, data):
     assert download['supported'] and download['site'] in ('gyan.dev', 'ffmpeg.martin-riedl.de'), download
     assert download['folder'] == str(Path(data) / 'ffmpeg') and download['status']['state'] == 'idle', download
     assert api('/library/ffmpeg/download')['state'] == 'idle'
+    missing = api('/library/ffmpeg/test-decode', 'POST', {'ffmpegPath': str(Path(data) / 'missing-ffmpeg')}, expected=400)
+    assert 'ffmpeg 和 ffprobe' in missing['error'], missing
     if not found:
         assert api('/library/ffmpeg')['available'] is False
+        unavailable = api('/library/ffmpeg/test-decode', 'POST', expected=400)
+        assert 'ffmpeg 和 ffprobe' in unavailable['error'], unavailable
         print('SKIP media transcoding: ffmpeg / ffprobe not found (set TEST_FFMPEG to their folder)')
         return
     ffmpeg, ffprobe = found
+    decode_options = {'ffmpegPath': str(Path(ffmpeg).parent), 'vaapiDevice': '/dev/aria2fast-missing-vaapi-device'}
+    methods = {'win32': {'d3d11va', 'cuda'}, 'linux': {'vaapi', 'cuda'}, 'darwin': {'videotoolbox'}}[sys.platform]
+    advertised = subprocess.run([ffmpeg, '-hide_banner', '-hwaccels'], check=True, capture_output=True, text=True, timeout=10)
+    methods.intersection_update(advertised.stdout.split())
+    if methods:
+        results = api('/library/ffmpeg/test-decode', 'POST', decode_options)
+        codecs = {'H.264'} if sys.platform == 'darwin' else {'H.264', 'HEVC 10-bit'}
+        assert {(r['method'], r['codec']) for r in results} == {(m, c) for m in methods for c in codecs}, results
+        for result in results:
+            assert (result['seconds'] is not None) != bool(result['error']), result
+            if result['method'] == 'vaapi':
+                assert result['error'], result  # The missing device must not produce a software decode success.
+            assert 'base64,' not in (result['error'] or ''), result
+    else:
+        api('/library/ffmpeg/test-decode', 'POST', decode_options, expected=400)
+    assert api('/state')['settings']['library'] == config['library']
+
     api('/settings', 'PUT', {**config, 'library': {**config['library'], 'ffmpegPath': str(Path(ffmpeg).parent), 'maxHeight': 720}})
     status = api('/library/ffmpeg?refresh=true')
     assert status['available'] and 'libx264' in status['encoders'] and status['version'].startswith('ffmpeg'), status
