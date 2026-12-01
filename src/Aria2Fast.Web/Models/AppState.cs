@@ -11,6 +11,7 @@ public sealed class AppState
     public string SelectedNodeId { get; set; } = "local";
     public List<Subscription> Subscriptions { get; set; } = [];
     public List<DownloadRecord> Downloads { get; set; } = [];
+    public Dictionary<string, LocalSubscriptionDownload> LocalSubscriptionDownloads { get; set; } = [];
     public List<Notice> Notices { get; set; } = [];
     public Dictionary<string, AiReview> Reviews { get; set; } = [];
     public Dictionary<string, string> Translations { get; set; } = [];

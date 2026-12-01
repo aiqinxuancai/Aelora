@@ -127,6 +127,32 @@ try
 {
     var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ARIA2FAST_DATA_DIR"] = temporary }).Build();
     var store = new StateStore(config);
+    Test("Local subscription ownership survives a store reload between magnet metadata and payload completion", () =>
+    {
+        var data = Path.Combine(temporary, "subscription-downloads");
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ARIA2FAST_DATA_DIR"] = data }).Build();
+        var state = new StateStore(configuration);
+        state.Update(s =>
+        {
+            s.Settings.Library.Enabled = false;
+            s.Subscriptions.Add(new() { Id = "sub", History = [new("key", "Episode", "magnet:?xt=urn:btih:test", "metadata", DateTimeOffset.UtcNow)] });
+        });
+        var downloads = new SubscriptionDownloads(state, new AriaRpc(state, new HttpGateway(state)));
+        var metadata = System.Text.Json.Nodes.JsonNode.Parse("""[{"gid":"metadata","status":"complete","followedBy":["payload"]}]""")!.AsArray();
+        downloads.Capture(state.Read(), metadata);
+
+        var restarted = new StateStore(configuration);
+        Assert(restarted.Read().LocalSubscriptionDownloads["payload"] is { SubscriptionId: "sub", Files: null });
+        var video = Path.Combine(data, "downloads", "episode.mkv");
+        File.WriteAllText(video, "video");
+        File.WriteAllText(Path.Combine(data, "downloads", "unselected.mkv"), "other file");
+        var payload = System.Text.Json.Nodes.JsonNode.Parse("""
+            [{"gid":"payload","status":"complete","files":[{"path":"downloads/episode.mkv","selected":"true"},{"path":"downloads/unselected.mkv","selected":"false"}]}]
+            """)!.AsArray();
+        new SubscriptionDownloads(restarted, new AriaRpc(restarted, new HttpGateway(restarted))).Capture(restarted.Read(), payload);
+        var saved = new StateStore(configuration).Read().LocalSubscriptionDownloads["payload"];
+        Assert(saved.SubscriptionId == "sub" && saved.Files?.Single().Path == video);
+    });
     Test("AI results survive restart and enrich an already cached anime detail", () =>
     {
         const string original = "Original summary";

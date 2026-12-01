@@ -28,6 +28,9 @@ public sealed class Subscription
 }
 
 public sealed record SubscriptionEntry(string Key, string Title, string Url, string? Gid, DateTimeOffset Time, bool Skipped = false);
+// A null file list remembers a follow-up task before it has completed (for example, a magnet's payload).
+public sealed record LocalSubscriptionDownload(string SubscriptionId, List<LocalSubscriptionFile>? Files);
+public sealed record LocalSubscriptionFile(string Path, long Size, DateTime LastWriteTimeUtc);
 public sealed record FeedItem(string Key, string Title, string Url, DateTimeOffset? Published, string Size,
     string? InfoHash = null, int? Seeders = null, int? Leechers = null, string? PageUrl = null, string? Category = null);
 public sealed record FeedPreview(string Title, List<FeedItem> Items);

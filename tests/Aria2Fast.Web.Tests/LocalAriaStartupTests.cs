@@ -64,7 +64,8 @@ internal static class LocalAriaStartupTests
                     s.Settings.Aria2Executable = Path.Combine(AppContext.BaseDirectory,
                         "Aria2Fast.Web.Tests" + (OperatingSystem.IsWindows() ? ".exe" : ""));
                 });
-                using var service = new LocalAriaService(store, NullLogger<LocalAriaService>.Instance);
+                var downloads = new SubscriptionDownloads(store, new AriaRpc(store, new HttpGateway(store)));
+                using var service = new LocalAriaService(store, NullLogger<LocalAriaService>.Instance, downloads);
                 using var cancellation = new CancellationTokenSource();
                 if (mode == "cancel") cancellation.CancelAfter(500);
                 var timer = Stopwatch.StartNew();

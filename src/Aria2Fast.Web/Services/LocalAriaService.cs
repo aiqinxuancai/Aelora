@@ -1,10 +1,10 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Security.Cryptography;
 using Aria2Fast.Web.Infrastructure;
 
 namespace Aria2Fast.Web.Services;
 
-public sealed class LocalAriaService(StateStore store, ILogger<LocalAriaService> logger) : IHostedService, IDisposable
+public sealed class LocalAriaService(StateStore store, ILogger<LocalAriaService> logger, SubscriptionDownloads subscriptionDownloads) : IHostedService, IDisposable
 {
     private Process? process;
     private readonly SemaphoreSlim gate = new(1);
@@ -123,6 +123,13 @@ public sealed class LocalAriaService(StateStore store, ILogger<LocalAriaService>
     {
         if (Running)
         {
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(TimeSpan.FromSeconds(3));
+                await subscriptionDownloads.CaptureStopped(timeout.Token);
+            }
+            catch (Exception ex) { logger.LogDebug(ex, "关闭 aria2 前记录订阅文件失败"); }
             try
             {
                 var rpc = new AriaRpc(store, new HttpGateway(store));

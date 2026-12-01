@@ -2,7 +2,7 @@
 
 namespace Aria2Fast.Web.Services;
 
-public sealed class BackgroundWorker(StateStore store, SubscriptionService subscriptions, AriaRpc rpc, HttpGateway http, LibraryService library, ILogger<BackgroundWorker> logger) : BackgroundService
+public sealed class BackgroundWorker(StateStore store, SubscriptionService subscriptions, AriaRpc rpc, HttpGateway http, LibraryService library, SubscriptionDownloads subscriptionDownloads, ILogger<BackgroundWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -27,12 +27,17 @@ public sealed class BackgroundWorker(StateStore store, SubscriptionService subsc
     private async Task CheckCompletions(CancellationToken ct)
     {
         var snapshot = store.Read();
-        foreach (var group in snapshot.Downloads.Where(x => !x.Notified).GroupBy(x => x.NodeId))
+        var pending = snapshot.Downloads.Where(x => !x.Notified).ToLookup(x => x.NodeId);
+        var capture = SubscriptionDownloads.NeedsCapture(snapshot);
+        var nodes = pending.Select(g => g.Key);
+        if (capture && snapshot.Settings.LocalEnabled && !pending.Contains("local")) nodes = nodes.Append("local");
+        foreach (var node in nodes)
         {
             try
             {
-                var stopped = (await rpc.Call("tellStopped", [0, 1000], group.Key, ct)).AsArray();
-                foreach (var download in group)
+                var stopped = (await rpc.Call("tellStopped", [0, 1000], node, ct)).AsArray();
+                if (capture && node == "local") subscriptionDownloads.Capture(snapshot, stopped);
+                foreach (var download in pending[node])
                 {
                     var task = stopped.FirstOrDefault(x => x?["gid"]?.ToString() == download.Gid && x?["status"]?.ToString() == "complete");
                     if (task == null) continue;
@@ -61,7 +66,7 @@ public sealed class BackgroundWorker(StateStore store, SubscriptionService subsc
                     store.Log("下载完成：" + name, "success");
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogDebug(ex, "节点完成检查失败 {Node}", group.Key); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogDebug(ex, "节点完成检查失败 {Node}", node); }
         }
     }
 

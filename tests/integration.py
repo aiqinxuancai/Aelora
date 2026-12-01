@@ -470,23 +470,24 @@ def check_subscription_names(api, fixture, node):
     print('PASS subscription names from feeds, Mikan posters listed, deleting without local files')
 
 
-def check_subscription_files(api, fixture):
-    """Real aria2: deleting a subscription with its files removes only what it downloaded, even in a shared folder."""
-    def finished(sub_id):
-        gids = [h['gid'] for h in next(s for s in api('/subscriptions') if s['id'] == sub_id)['history'] if h['gid']]
-        for _ in range(150):
-            tasks = [api('/tasks/' + gid + '?node=local') for gid in gids]
-            if all(t['status'] == 'complete' for t in tasks):
-                return gids, [Path(t['files'][0]['path']) for t in tasks]
-            time.sleep(.2)
-        raise AssertionError(tasks)
+def finished_subscription(api, sub_id, data):
+    gids = [h['gid'] for h in next(s for s in api('/subscriptions') if s['id'] == sub_id)['history'] if h['gid']]
+    for _ in range(150):
+        tasks = [api('/tasks/' + gid + '?node=local') for gid in gids]
+        if all(t['status'] == 'complete' for t in tasks):
+            return gids, [Path(data) / t['files'][0]['path'] for t in tasks]
+        time.sleep(.2)
+    raise AssertionError(tasks)
 
+
+def check_subscription_files(api, fixture, data):
+    """Real aria2: deleting a subscription with its files removes only what it downloaded, even in a shared folder."""
     first = api('/subscriptions', 'POST', {'name': '删除文件测试', 'url': fixture + '/feed?prefix=keep-a', 'nodeId': 'local', 'namePath': '删除测试'})
     other = api('/subscriptions', 'POST', {'name': '同目录订阅', 'url': fixture + '/feed?prefix=keep-b', 'nodeId': 'local', 'namePath': '删除测试'})
     for sub in [first, other]:
         assert api('/subscriptions/check', 'POST', {'id': sub['id']})['submitted'] == FEED_VERSION
-    gids, paths = finished(first['id'])
-    _, kept = finished(other['id'])
+    gids, paths = finished_subscription(api, first['id'], data)
+    _, kept = finished_subscription(api, other['id'], data)
     assert paths[0].parent == kept[0].parent, (paths, kept)
     sidecar = paths[0].with_name(paths[0].stem + '.chs.ass')
     sidecar.write_text('subtitle', encoding='utf-8')  # Not a video: only an aria2 file of this subscription, so not a sidecar either.
@@ -501,6 +502,35 @@ def check_subscription_files(api, fixture):
     api('/subscriptions/' + other['id'], 'DELETE')
     assert all(p.exists() for p in kept), 'Deleting without the option keeps files'
     print('PASS deleting a subscription with its files: only its own downloads, tasks removed, shared folder kept')
+
+
+def check_subscription_files_after_restart(api, fixture, data):
+    """Relative custom directory and disabled media library must work after aria2 forgets the results."""
+    settings = api('/state')['settings']
+    api('/settings', 'PUT', {**settings, 'library': {**settings['library'], 'enabled': False}})
+    directory = 'shared-relative'
+    first = api('/subscriptions', 'POST', {'name': '重启后删除', 'url': fixture + '/feed?prefix=restart-a', 'nodeId': 'local', 'directory': directory})
+    other = api('/subscriptions', 'POST', {'name': '重启后保留', 'url': fixture + '/feed?prefix=restart-b', 'nodeId': 'local', 'directory': directory})
+    for sub in [first, other]:
+        assert api('/subscriptions/check', 'POST', {'id': sub['id']})['submitted'] == FEED_VERSION
+    gids, paths = finished_subscription(api, first['id'], data)
+    _, kept = finished_subscription(api, other['id'], data)
+    assert all(p.is_file() and p.parent == Path(data) / directory for p in [*paths, *kept]), (paths, kept)
+    endpoint = '/subscriptions/' + first['id']
+    before = api(endpoint + '/files')
+    assert {Path(f['path']) for f in before['files']} == set(paths), before
+    assert api('/local/restart', 'POST')['running']
+    for gid in gids:
+        api('/tasks/' + gid + '?node=local', expected=502)
+    assert api(endpoint + '/files') == before
+    replaced = paths.pop()
+    replaced.write_bytes(b'a replacement at the same path')
+    assert {Path(f['path']) for f in api(endpoint + '/files')['files']} == set(paths)
+    assert api(endpoint + '?deleteFiles=true', 'DELETE') == {'deleted': len(paths), 'failed': []}
+    assert not any(p.exists() for p in paths) and all(p.exists() for p in [*kept, replaced])
+    api('/subscriptions/' + other['id'], 'DELETE')
+    api('/settings', 'PUT', settings)
+    print('PASS subscription files after aria2 restart with a relative custom directory and media library disabled')
 
 
 def check_anime_sources(api, fixture, node):
@@ -1130,7 +1160,8 @@ def main():
             assert 'status-paused' not in TASKS and 'status-active' in TASKS
         check_subscription_names(api, fixture, node)
         if args.real_aria:
-            check_subscription_files(api, fixture)
+            check_subscription_files(api, fixture, data)
+            check_subscription_files_after_restart(api, fixture, data)
         if not args.real_aria:
             check_mikan_sites(api, fixture)
             check_anime_sources(api, fixture, node)

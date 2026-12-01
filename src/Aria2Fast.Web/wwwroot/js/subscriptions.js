@@ -70,7 +70,7 @@ function deleteSubscription(s){
   const local=s.nodeId==='local';const path='/subscriptions/'+encodeURIComponent(s.id);
   const node=state.config.nodes.find(n=>n.id===s.nodeId)?.name||s.nodeId;
   modal('删除订阅','<form id="delete-sub-form" class="stack"><p>确定删除订阅「<b>'+esc(s.name)+'</b>」吗？删除后不再检查更新，订阅历史一并移除。</p>'+
-    (local?'<div class="delete-files"><label class="check"><input type="checkbox" name="deleteFiles" disabled>同时删除本机已下载的文件</label><p class="hint" id="delete-files-summary" role="status" aria-live="polite">正在查找此订阅下载的文件…</p><div class="delete-file-list" id="delete-file-list" hidden></div></div><p class="hint">只删除此订阅提交的下载任务中的文件，以及媒体库记录为此订阅下载的视频和同名字幕、NFO，其他订阅放在同一目录的文件不受影响。未完成的任务会先停止并从下载列表移除。删除的文件无法恢复。</p>'
+    (local?'<div class="delete-files"><label class="check"><input type="checkbox" name="deleteFiles" disabled>同时删除本机已下载的文件</label><p class="hint" id="delete-files-summary" role="status" aria-live="polite">正在查找此订阅下载的文件…</p><div class="delete-file-list" id="delete-file-list" hidden></div></div><p class="hint">只删除可确认属于此订阅的下载文件和同名字幕、NFO。未完成的任务会先停止并从下载列表移除。删除的文件无法恢复。</p>'
       :'<p class="hint">已下载的任务和文件会保留。此订阅下载到远程节点「'+esc(node)+'」，无法从这里删除那里的文件。</p>')+
     '<div class="form-actions"><button type="button" id="cancel-delete-sub">取消</button><button type="submit" class="primary danger-solid">删除订阅</button></div></form>');
   const form=$('#delete-sub-form');const submit=form.querySelector('[type=submit]');
@@ -80,7 +80,7 @@ function deleteSubscription(s){
     box.onchange=()=>{submit.textContent=box.checked?'删除订阅和文件':'删除订阅';};
     api(path+'/files').then(r=>{
       if(!form.isConnected)return;
-      if(!r.files.length){summary.textContent='没有找到此订阅在本机下载的文件。';return;}
+      if(!r.files.length){summary.textContent='没有找到可确认属于此订阅的本机文件。历史记录缺失的文件可到下载目录查看。';return;}
       box.disabled=false;
       summary.textContent='共 '+r.files.length+' 个文件，'+bytes(r.totalSize)+'。';
       files.hidden=false;
