@@ -45,6 +45,21 @@ def bencode(value):
 TORRENT = bencode({b'info': {b'name': b'source-fixture.bin', b'length': 4, b'piece length': 16384, b'pieces': hashlib.sha1(b'test').digest()}})
 
 
+def mikan_search(base, path):
+    """Mikan search: bangumi list then a resource table (the server stops reading there, so 999 must not appear), and the search RSS.
+    555 has no detail page (404), like titles Mikan lists in search but hides."""
+    url = parse.urlsplit(path)
+    keyword = parse.parse_qs(url.query).get('searchstr', [''])[0]
+    found = '测试' in keyword or 'Fixture' in keyword
+    if url.path == '/RSS/Search':
+        item = f'<item><guid isPermaLink="false">[Mikan] 测试作品 - 03</guid><link>{base}/Home/Episode/{INFO_HASH}</link><title>[Mikan] 测试作品 - 03</title><torrent xmlns="https://mikanani.me/0.1/"><contentLength>1073741824</contentLength><pubDate>2026-10-17T23:42:00</pubDate></torrent><enclosure type="application/x-bittorrent" length="1073741824" url="{base}/Download/20261017/{INFO_HASH}.torrent"/></item>'
+        return f'<rss version="2.0"><channel><title>Mikan Project - 搜索结果:{keyword}</title>{item if found else ""}</channel></rss>'.encode(), 'application/xml'
+    card = lambda id, name: f'<li><a href="/Home/Bangumi/{id}" target="_blank"><span data-src="/poster.svg?width=400&amp;height=400" class="b-lazy"></span><div class="an-info"><div class="an-text" title="{name}">{name}</div></div></a></li>'
+    bangumi = f'<ul class="list-inline an-ul">{card(123, "Fixture Anime")}{card(789, "周日待发布 &amp; 新番")}{card(555, "Hidden Anime")}</ul>' if found else ''
+    rows = '<tr class="js-search-results-row"><td>row</td></tr>' * 200
+    return f'<html><title>蜜柑计划</title>{bangumi}<div class="episode-table"><table><tbody>{rows}</tbody></table></div><ul class="an-ul">{card(999, "After Table")}</ul></html>'.encode(), 'text/html'
+
+
 def source_feed(base, path):
     """RSS in the formats of ACG.RIP, Nyaa, DMHY and Torznab; ACGNX simulates a challenge page."""
     url = parse.urlsplit(path)
@@ -96,6 +111,8 @@ class Fixtures(BaseHTTPRequestHandler):
             return self.reply(b'<html>not a tracker list</html>', 'text/html')
         if self.path.startswith('/file'):
             return self.reply(PAYLOAD, 'application/octet-stream')
+        if self.path.startswith(('/Home/Search', '/RSS/Search')):
+            return self.reply(*mikan_search(base, self.path))
         if self.path.startswith(('/feed', '/RSS')):
             items = ''.join(f'<item><guid>episode-{i}</guid><title>测试作品 - {i:02d} [1080p]</title><enclosure url="{base}/file-{i}.bin" length="{len(PAYLOAD)}" /></item>' for i in range(1, FEED_VERSION + 1))
             return self.reply(f'<rss><channel><title>测试订阅</title>{items}</channel></rss>'.encode(), 'application/xml')
@@ -366,7 +383,7 @@ def check_anime_sources(api, fixture, node):
     """Resource search, Torznab and generic torrent prefetch against local fixtures (fixture RPC records addUri / addTorrent)."""
     config = api('/state')['settings']
     sources = config['animeSources']
-    assert config['proxyTorrentDownloads'] is True and sources['acgRip']['enabled'] and not sources['acgnx']['enabled'], config
+    assert config['proxyTorrentDownloads'] is True and sources['mikan']['enabled'] and sources['acgRip']['enabled'] and not sources['acgnx']['enabled'], config
     for key, path in [('acgRip', '/acgrip'), ('nyaa', '/nyaa/'), ('dmhy', '/dmhy'), ('acgnx', '/acgnx')]:
         sources[key] = {'enabled': True, 'baseUrl': fixture + path}
     api('/settings', 'PUT', config)
@@ -377,7 +394,7 @@ def check_anime_sources(api, fixture, node):
     caps = api('/anime/torznab/test', 'POST', endpoint)
     assert caps['title'] == 'Fixture Indexer' and caps['anime'] and caps['searchAvailable'], caps
     assert 'Invalid API Key' in str(api('/anime/torznab/test', 'POST', {**endpoint, 'apiKey': 'wrong'}, expected=502))
-    assert [s['id'] for s in api('/anime/sources')] == ['acgrip', 'nyaa', 'dmhy', 'acgnx', 'torznab:fx']
+    assert [s['id'] for s in api('/anime/sources')] == ['mikan', 'acgrip', 'nyaa', 'dmhy', 'acgnx', 'torznab:fx']
 
     results = {r['sourceId']: r for r in api('/anime/search?source=all&q=' + parse.quote('测试作品'))}
     assert results['acgnx']['error'] and results['acgnx']['items'] == [], results['acgnx']
@@ -385,6 +402,18 @@ def check_anime_sources(api, fixture, node):
     acg = results['acgrip']['items']
     assert len(acg) == 2 and acg[0]['url'] == fixture + '/torrents/acg-1.torrent' and acg[0]['pageUrl'] == fixture + '/acgrip/t/1', acg
     assert results['acgrip']['subscribeRssUrl'] == fixture + '/acgrip/.xml?term=' + parse.quote('测试作品'), results['acgrip']
+    mikan = results['mikan']
+    assert mikan['subscribeRssUrl'] == fixture + '/RSS/Search?searchstr=' + parse.quote('测试作品'), mikan
+    assert mikan['items'][0]['published'] == '2026-10-17T23:42:00+08:00' and mikan['items'][0]['size'] == '1073741824', mikan
+    assert mikan['items'][0]['url'] == f'{fixture}/Download/20261017/{INFO_HASH}.torrent' and mikan['items'][0]['pageUrl'] == f'{fixture}/Home/Episode/{INFO_HASH}', mikan
+    # Bangumi matches open the same detail as calendar cards; reading stops before the resource table.
+    bangumi = api('/anime/mikan/search?q=' + parse.quote('测试作品'))
+    assert [(c['id'], c['name']) for c in bangumi] == [('123', 'Fixture Anime'), ('789', '周日待发布 & 新番'), ('555', 'Hidden Anime')], bangumi
+    assert bangumi[0]['url'] == fixture + '/Home/Bangumi/123' and bangumi[0]['image'] == fixture + '/poster.svg?width=400&height=400', bangumi
+    hidden = api('/anime/555?generateAi=false')
+    assert hidden['name'] == 'Hidden Anime' and hidden['groups'] == [{'name': '全部字幕组', 'url': fixture + '/RSS/Bangumi?bangumiId=555'}], hidden
+    assert api('/anime/mikan/search?q=nothing') == []
+    api('/anime/mikan/search?q=', expected=400)
     nyaa = results['nyaa']['items'][0]
     assert nyaa['size'] == '1503238554' and nyaa['seeders'] == 120 and nyaa['pageUrl'] == fixture + '/nyaa/view/1', nyaa
     assert results['dmhy']['items'][0]['url'].startswith('magnet:') and results['dmhy']['items'][0]['size'] == ''

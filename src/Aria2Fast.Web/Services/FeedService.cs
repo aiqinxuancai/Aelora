@@ -86,8 +86,16 @@ public sealed partial class FeedService(HttpGateway http, StateStore store)
             .FirstOrDefault(x => x != null && x != url && !x.AbsolutePath.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase));
         hash ??= showPageHash ?? (url.Scheme == "magnet" ? InfoHash(MagnetHash().Match(url.OriginalString).Groups[1].Value) : null);
         var category = Text("category");
-        return new(key, title, url.AbsoluteUri, DateTimeOffset.TryParse(date, CultureInfo.InvariantCulture, out var time) ? time : null, size,
+        return new(key, title, url.AbsoluteUri, DateTimeOffset.TryParse(date, CultureInfo.InvariantCulture, out var time) ? time : MikanTime(entry), size,
             hash, seeders, leechers, page?.AbsoluteUri, category.Length > 0 ? category : null);
+    }
+
+    /// <summary>Mikan feeds put the publish time in &lt;torrent&gt;&lt;pubDate&gt;, as China time without an offset.</summary>
+    private static DateTimeOffset? MikanTime(XElement entry)
+    {
+        var value = entry.Elements().FirstOrDefault(x => x.Name.LocalName == "torrent")?.Elements().FirstOrDefault(x => x.Name.LocalName == "pubDate")?.Value.Trim();
+        if (!DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var time)) return null;
+        return time.Kind == DateTimeKind.Unspecified ? new DateTimeOffset(time, TimeSpan.FromHours(8)) : new DateTimeOffset(time);
     }
 
     private static Uri? Magnet(string? hash, string title) =>

@@ -130,11 +130,14 @@ public sealed class LibrarySettings
 public sealed class AnimeSourcesSettings
 {
     // Setters tolerate null from older clients or hand-edited state files.
+    /// <summary>Mikan bangumi and resource search. Requests go to <see cref="WebSettings.MikanBaseUrl"/>; BaseUrl is not used.</summary>
+    public SearchSourceConfig Mikan { get => mikan; set => mikan = value ?? new(); }
     public SearchSourceConfig AcgRip { get => acgRip; set => acgRip = value ?? new(); }
     public SearchSourceConfig Nyaa { get => nyaa; set => nyaa = value ?? new(); }
     public SearchSourceConfig Dmhy { get => dmhy; set => dmhy = value ?? new(); }
     public SearchSourceConfig Acgnx { get => acgnx; set => acgnx = value ?? new(); }
     public List<TorznabEndpoint> Torznab { get => torznab; set => torznab = value ?? []; }
+    private SearchSourceConfig mikan = new() { Enabled = true };
     private SearchSourceConfig acgRip = new() { Enabled = true, BaseUrl = "https://acg.rip" };
     private SearchSourceConfig nyaa = new() { Enabled = true, BaseUrl = "https://nyaa.si" };
     private SearchSourceConfig dmhy = new() { Enabled = true, BaseUrl = "https://share.dmhy.org" };

@@ -15,9 +15,15 @@ public sealed class HttpGateway(StateStore store)
         return client;
     }
 
-    public async Task<string> GetTextAsync(string url, CancellationToken ct = default) => Encoding.UTF8.GetString(await GetBytesAsync(url, 8 * 1024 * 1024, ct));
+    private const int TextLimit = 8 * 1024 * 1024;
 
-    public async Task<byte[]> GetBytesAsync(string url, int limit, CancellationToken ct = default)
+    public async Task<string> GetTextAsync(string url, CancellationToken ct = default) => Encoding.UTF8.GetString(await GetBytesAsync(url, TextLimit, ct));
+
+    /// <summary>Reads only up to the first occurrence of an ASCII marker (or the whole page if it never appears), for pages whose useful part precedes a large tail.</summary>
+    public async Task<string> GetTextUntilAsync(string url, string marker, CancellationToken ct = default) =>
+        Encoding.UTF8.GetString(await GetBytesAsync(url, TextLimit, ct, Encoding.ASCII.GetBytes(marker)));
+
+    public async Task<byte[]> GetBytesAsync(string url, int limit, CancellationToken ct = default, byte[]? stopAt = null)
     {
         using var client = Create();
         using var response = await client.GetAsync(Validation.HttpUrl(url), HttpCompletionOption.ResponseHeadersRead, ct);
@@ -29,7 +35,12 @@ public sealed class HttpGateway(StateStore store)
         while ((count = await stream.ReadAsync(bytes, ct)) > 0)
         {
             if (buffer.Length + count > limit) throw new InvalidDataException($"远端内容超过 {limit / 1024 / 1024} MB 限制");
+            // Search from just before the new chunk so a marker split across reads is still found.
+            var from = stopAt == null ? 0 : (int)Math.Max(0, buffer.Length - stopAt.Length + 1);
             buffer.Write(bytes, 0, count);
+            if (stopAt == null) continue;
+            var index = buffer.GetBuffer().AsSpan(from, (int)buffer.Length - from).IndexOf(stopAt);
+            if (index >= 0) return buffer.GetBuffer().AsSpan(0, from + index).ToArray();
         }
         return buffer.ToArray();
     }

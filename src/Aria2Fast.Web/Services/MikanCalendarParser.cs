@@ -45,6 +45,25 @@ public static class MikanCalendarParser
             .OrderBy(c => DayOrder(c.Day)).ToList();
     }
 
+    /// <summary>Bangumi matches on /Home/Search: ul.an-ul &gt; li &gt; a[href=/Home/Bangumi/{id}] holding a lazy poster and an .an-text title. Keeps Mikan's order.</summary>
+    public static List<AnimeCard> ParseSearch(string html, string root)
+    {
+        var doc = new HtmlDocument();
+        doc.LoadHtml(html);
+        var cards = new List<AnimeCard>();
+        foreach (var link in doc.DocumentNode.SelectNodes("//ul[contains(concat(' ',normalize-space(@class),' '),' an-ul ')]//a[contains(@href,'/Home/Bangumi/')]") ?? Enumerable.Empty<HtmlNode>())
+        {
+            var id = Regex.Match(link.GetAttributeValue("href", ""), @"/Home/Bangumi/(\d{1,12})(?!\d)").Groups[1].Value;
+            var title = link.SelectSingleNode(".//*[contains(@class,'an-text')]");
+            var name = HtmlEntity.DeEntitize(title?.GetAttributeValue("title", "") ?? "").Trim();
+            if (name.Length == 0) name = Text(title ?? link);
+            if (id.Length == 0 || name.Length == 0) continue;
+            var image = link.SelectSingleNode(".//*[@data-src]")?.GetAttributeValue("data-src", "") ?? link.SelectSingleNode(".//img")?.GetAttributeValue("src", "") ?? "";
+            cards.Add(new(id, name, Absolute(root, "/Home/Bangumi/" + id), Absolute(root, image), ""));
+        }
+        return cards.DistinctBy(c => c.Id).ToList();
+    }
+
     private static int DayOrder(string day)
     {
         var index = Array.IndexOf(Days, day);

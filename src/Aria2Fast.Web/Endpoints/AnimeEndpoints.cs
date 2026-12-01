@@ -22,6 +22,7 @@ public static class AnimeEndpoints
 
         // Resource search across built-in sites and Torznab indexers.
         api.MapGet("/anime/sources", (AnimeSearchService search) => search.Sources());
+        api.MapGet("/anime/mikan/search", (string? q, bool? refresh, MikanService mikan, CancellationToken ct) => mikan.Search(q, refresh ?? false, ct));
         api.MapGet("/anime/search", (string? source, string? q, string? category, string? filter, bool? refresh, AnimeSearchService search, CancellationToken ct) =>
             search.Search(source, q, category, filter, refresh ?? false, ct));
         api.MapPost("/anime/torznab/test", (TorznabEndpoint endpoint, AnimeSearchService search, CancellationToken ct) => search.TestTorznab(endpoint, ct));

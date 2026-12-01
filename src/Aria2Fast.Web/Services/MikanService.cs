@@ -1,4 +1,5 @@
-﻿using System.Text.RegularExpressions;
+﻿using System.Net;
+using System.Text.RegularExpressions;
 using System.Text.Json.Nodes;
 using HtmlAgilityPack;
 using Microsoft.Extensions.Caching.Memory;
@@ -60,13 +61,35 @@ public sealed class MikanService(StateStore store, HttpGateway http, IMemoryCach
         return result;
     }
 
+    /// <summary>Bangumi whose names match the keyword, from the Mikan search page. Opening one uses <see cref="Detail"/> like a calendar card.</summary>
+    public async Task<List<AnimeCard>> Search(string? keyword, bool refresh, CancellationToken ct)
+    {
+        keyword = keyword?.Trim() ?? "";
+        if (keyword.Length is < 1 or > 100) throw new ArgumentException("请输入 1 至 100 个字符的关键词");
+        var root = Root;
+        var key = $"mikan-search:{root}:{keyword}";
+        if (!refresh && cache.TryGetValue<List<AnimeCard>>(key, out var hit)) return hit!;
+        // The bangumi list comes before a table of up to ~1000 resources (several MB), so reading stops there.
+        var html = await http.GetTextUntilAsync(root + "/Home/Search?searchstr=" + Uri.EscapeDataString(keyword), "class=\"episode-table\"", ct);
+        var result = MikanCalendarParser.ParseSearch(html, root);
+        // Detail takes the name from these cards when a title's page is hidden or redirects to the calendar.
+        foreach (var card in result) cache.Set($"mikan-card:{root}:{card.Id}", card, TimeSpan.FromHours(2));
+        cache.Set(key, result, TimeSpan.FromMinutes(10));
+        return result;
+    }
+
     public async Task<AnimeDetail> Detail(string id, CancellationToken ct, bool generateAi = true)
     {
         if (!Regex.IsMatch(id, @"^\d{1,12}$")) throw new ArgumentException("番剧 ID 无效");
         var key = $"detail:{Root}:{id}";
         if (cache.TryGetValue<AnimeDetail>(key, out var cached)) return await Enrich(cached!, ct, generateAi);
         var doc = new HtmlDocument();
-        doc.LoadHtml(await http.GetTextAsync(Root + "/Home/Bangumi/" + id, ct));
+        // Some titles listed by search have no public page (HTTP 404), although their bangumi RSS still works.
+        var hidden = false;
+        var html = "";
+        try { html = await http.GetTextAsync(Root + "/Home/Bangumi/" + id, ct); }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound) { hidden = true; }
+        doc.LoadHtml(html);
         var name = Text(doc.DocumentNode.SelectSingleNode("//p[contains(@class,'bangumi-title')] | //div[contains(@class,'bangumi-title')] | //h1"));
         // Unreleased titles redirect to the calendar. Its <title> belongs to Mikan, not the anime.
         var isDetail = name.Length > 0;
@@ -74,7 +97,7 @@ public sealed class MikanService(StateStore store, HttpGateway http, IMemoryCach
         {
             var card = MikanCalendarParser.Parse(doc.DocumentNode.OuterHtml, Root).FirstOrDefault(c => c.Id == id);
             if (card == null) cache.TryGetValue<AnimeCard>($"mikan-card:{Root}:{id}", out card);
-            if (card == null) throw new InvalidDataException("Mikan 暂未提供此番剧的详情，请刷新番剧日历后重试。");
+            if (card == null) throw new InvalidDataException("Mikan 暂未提供此番剧的详情，请刷新番剧日历或重新搜索后重试。");
             name = card.Name;
         }
         var summary = isDetail ? Text(doc.DocumentNode.SelectSingleNode("//*[contains(concat(' ',normalize-space(@class),' '),' header2-desc ')]")) : "";
@@ -86,6 +109,7 @@ public sealed class MikanService(StateStore store, HttpGateway http, IMemoryCach
             var href = HtmlEntity.DeEntitize(link?.GetAttributeValue("href", "") ?? "");
             if (title.Length > 0 && href.Length > 0 && Absolute(href) is { Length: > 0 } url) groups.Add(new(title, url));
         }
+        if (hidden) groups.Add(new("全部字幕组", Root + "/RSS/Bangumi?bangumiId=" + id));
         TmdbInfo? tmdb = null;
         if (!string.IsNullOrWhiteSpace(store.Read().Settings.TmdbApiKey)) tmdb = await Tmdb(name, ct);
         var detail = new AnimeDetail(id, name, summary, groups, tmdb, null);

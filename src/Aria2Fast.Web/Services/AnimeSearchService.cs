@@ -16,16 +16,16 @@ public sealed class AnimeSearchService(StateStore store, FeedService feeds, Http
     private static readonly TimeSpan SourceTimeout = TimeSpan.FromSeconds(20);
     private const int MaxItemsPerSource = 200;
 
-    public static List<IAnimeSearchSource> Enabled(AnimeSourcesSettings settings) =>
-        [.. RssSearchSource.Enabled(settings), .. settings.Torznab.Where(e => e.Enabled).Select(e => new TorznabSearchSource(e))];
+    public static List<IAnimeSearchSource> Enabled(WebSettings settings) =>
+        [.. RssSearchSource.Enabled(settings), .. settings.AnimeSources.Torznab.Where(e => e.Enabled).Select(e => new TorznabSearchSource(e))];
 
-    public List<AnimeSourceInfo> Sources() => Enabled(store.Read().Settings.AnimeSources).Select(s => s.Info).ToList();
+    public List<AnimeSourceInfo> Sources() => Enabled(store.Read().Settings).Select(s => s.Info).ToList();
 
     public async Task<List<AnimeSearchResponse>> Search(string? source, string? keyword, string? category, string? filter, bool refresh, CancellationToken ct)
     {
         keyword = keyword?.Trim() ?? "";
         if (keyword.Length is < 1 or > 100) throw new ArgumentException("请输入 1 至 100 个字符的关键词");
-        var sources = Enabled(store.Read().Settings.AnimeSources);
+        var sources = Enabled(store.Read().Settings);
         var all = string.IsNullOrEmpty(source) || source == "all";
         var selected = all ? sources : sources.Where(s => s.Id == source).ToList();
         if (selected.Count == 0) throw new ArgumentException(all ? "尚未启用任何资源搜索源，请在设置中心开启" : "搜索源不存在或未启用");

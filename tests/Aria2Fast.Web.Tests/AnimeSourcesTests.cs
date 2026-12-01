@@ -80,6 +80,32 @@ static class AnimeSourcesTests
             Check(item.Url == "https://example.com/file.bin" && item.Size == "4096" && item.Key == Key("https://example.com/file.bin") && item.PageUrl == "https://example.com/page");
             Check(FeedService.Parse("<rss><channel><item><title>x</title><link>javascript:alert(1)</link></item></channel></rss>", "https://example.com").Items.Count == 0);
         });
+        Test("Mikan feed: publish time from <torrent> is China time", () =>
+        {
+            var item = FeedService.Parse($"""
+                <rss version="2.0"><channel><item><guid isPermaLink="false">[组] 作品 01</guid><link>https://mikanani.me/Home/Episode/{Hash}</link><title>[组] 作品 01</title>
+                <torrent xmlns="https://mikanani.me/0.1/"><link>https://mikanani.me/Home/Episode/{Hash}</link><contentLength>8160437760</contentLength><pubDate>2026-10-17T23:42:00</pubDate></torrent>
+                <enclosure type="application/x-bittorrent" length="8160437760" url="https://mikanani.me/Download/20261017/{Hash}.torrent" /></item></channel></rss>
+                """, "https://mikanani.me/RSS/Search?searchstr=x").Items.Single();
+            Check(item.Published == new DateTimeOffset(2026, 10, 17, 15, 42, 0, TimeSpan.Zero) && item.Size == "8160437760");
+            Check(item.Url.EndsWith(".torrent") && item.PageUrl == $"https://mikanani.me/Home/Episode/{Hash}");
+            var plain = FeedService.Parse("<rss><channel><item><title>T</title><pubDate>Mon, 05 Oct 2026 12:00:00 +0000</pubDate><torrent><pubDate>2020-01-01T00:00:00</pubDate></torrent><enclosure url='https://e.example/a.torrent'/></item></channel></rss>", "https://e.example").Items.Single();
+            Check(plain.Published == new DateTimeOffset(2026, 10, 5, 12, 0, 0, TimeSpan.Zero), "A standard pubDate wins");
+        });
+        Test("Mikan search page: bangumi list with posters, entities and duplicates", () =>
+        {
+            var cards = MikanCalendarParser.ParseSearch("""
+                <ul class="list-inline an-ul"><li><a href="/Home/Bangumi/3141" target="_blank"><span data-src="/images/Bangumi/202309/a.jpg?width=400&amp;height=400" class="b-lazy"></span>
+                <div class="an-info"><div class="an-text" title="&#x846C;&#x9001;&#x7684;&#x8299;&#x8389;&#x83B2;">&#x846C;&#x9001;</div></div></a></li>
+                <li><a href="/Home/Bangumi/3821"><div class="an-text">Second &amp; Season</div></a></li><li><a href="/Home/Bangumi/3141"><div class="an-text" title="dup">dup</div></a></li>
+                <li><a href="/Home/Bangumi/x"><div class="an-text">bad</div></a></li></ul>
+                <a href="/Home/Bangumi/999">outside the list</a><div class="episode-table"></div>
+                """, "https://mikan.example");
+            Check(cards.Select(c => c.Id).SequenceEqual(["3141", "3821"]));
+            Check(cards[0].Name == "葬送的芙莉莲" && cards[0].Url == "https://mikan.example/Home/Bangumi/3141" && cards[0].Image == "https://mikan.example/images/Bangumi/202309/a.jpg?width=400&height=400");
+            Check(cards[1].Name == "Second & Season" && cards[1].Image == "" && cards[1].HasReleases);
+            Check(MikanCalendarParser.ParseSearch("<html><p>没有结果</p></html>", "https://mikan.example").Count == 0);
+        });
         Test("Torznab error document is reported instead of an empty feed", () =>
             Throws<InvalidDataException>(() => FeedService.Parse("<?xml version='1.0'?><error code='100' description='Invalid API Key'/>", "http://prowlarr:9696/1/api")));
         Test("Size parser handles binary units, separators and placeholders", () =>
@@ -107,12 +133,17 @@ static class AnimeSourcesTests
         });
         Test("Search URLs: escaping, mirrors with path prefixes, categories and secret-free Torznab subscriptions", () =>
         {
-            var sources = new AnimeSourcesSettings { Acgnx = new() { Enabled = true, BaseUrl = "" }, Dmhy = new() { Enabled = true, BaseUrl = "https://mirror.example/dmhy/" } };
+            var web = new WebSettings { MikanBaseUrl = "https://mikan.example/", AnimeSources = new() { Acgnx = new() { Enabled = true, BaseUrl = "" }, Dmhy = new() { Enabled = true, BaseUrl = "https://mirror.example/dmhy/" } } };
+            var sources = web.AnimeSources;
             sources.Torznab.Add(new() { Id = "p", Name = "Prowlarr", Url = "http://prowlarr:9696/1/api", ApiKey = "k", Categories = "5070,5000" });
             sources.Torznab.Add(new() { Id = "off", Name = "Off", Url = "http://off/api", Enabled = false });
-            var enabled = AnimeSearchService.Enabled(sources).ToDictionary(s => s.Id);
-            Check(enabled.Keys.SequenceEqual(["acgrip", "nyaa", "dmhy", "acgnx", "torznab:p"]));
+            var enabled = AnimeSearchService.Enabled(web).ToDictionary(s => s.Id);
+            Check(enabled.Keys.SequenceEqual(["mikan", "acgrip", "nyaa", "dmhy", "acgnx", "torznab:p"]));
             var query = new AnimeSearchQuery("葬送 & 01");
+            Check(enabled["mikan"].FeedUrl(query) == "https://mikan.example/RSS/Search?searchstr=%E8%91%AC%E9%80%81%20%26%2001");
+            Throws<ArgumentException>(() => enabled["mikan"].FeedUrl(query with { Category = "2" }));
+            sources.Mikan.Enabled = false;
+            Check(AnimeSearchService.Enabled(web)[0].Id == "acgrip");
             Check(enabled["acgrip"].FeedUrl(query) == "https://acg.rip/.xml?term=%E8%91%AC%E9%80%81%20%26%2001");
             Check(enabled["acgrip"].FeedUrl(query with { Category = "1" }).StartsWith("https://acg.rip/1.xml?term="));
             Check(enabled["nyaa"].FeedUrl(query with { Category = "1_3", Filter = "2" }).EndsWith("&c=1_3&f=2"));
@@ -150,7 +181,7 @@ static class AnimeSourcesTests
         Test("Old and null source settings deserialize to defaults", () =>
         {
             var old = JsonSerializer.Deserialize<WebSettings>("{\"proxyUrl\":\"\"}", StateStore.Json)!;
-            Check(old.ProxyTorrentDownloads && old.AnimeSources.AcgRip.Enabled && !old.AnimeSources.Acgnx.Enabled && old.AnimeSources.Torznab.Count == 0);
+            Check(old.ProxyTorrentDownloads && old.AnimeSources.Mikan.Enabled && old.AnimeSources.AcgRip.Enabled && !old.AnimeSources.Acgnx.Enabled && old.AnimeSources.Torznab.Count == 0);
             var nulls = JsonSerializer.Deserialize<WebSettings>("{\"animeSources\":{\"nyaa\":null,\"torznab\":null}}", StateStore.Json)!;
             Check(nulls.AnimeSources.Torznab.Count == 0 && !nulls.AnimeSources.Nyaa.Enabled && nulls.AnimeSources.Dmhy.Enabled);
             Check(JsonSerializer.Deserialize<WebSettings>("{\"animeSources\":null}", StateStore.Json)!.AnimeSources.Nyaa.Enabled);

@@ -40,6 +40,12 @@ def main():
         assert badges['latestEpisode'] >= 0 and badges['updatedGroups'] <= badges['groupCount']
         feed = api('/subscriptions/preview', 'POST', {'url': detail['groups'][0]['url'], 'filter': '', 'isFilterRegex': False})
         assert 'items' in feed, feed
+        # Resource search: the calendar title is among the bangumi matches, and Mikan resources carry a publish time.
+        found = api('/anime/mikan/search?q=' + quote(detail['name']))
+        assert any(c['id'] == published['id'] and c['image'] for c in found), found
+        search = api('/anime/search?source=mikan&q=' + quote(detail['name']))[0]
+        assert not search['error'] and all(item['published'] for item in search['items']), search
+        report.update(searchBangumiCount=len(found), searchItemCount=len(search['items']))
         report.update(passed=True, calendarCount=len(cards), animeId=published['id'],
                       unpublishedCount=sum(not c['hasReleases'] for c in cards),
                       weekdays=list(dict.fromkeys(c['day'] for c in cards)),

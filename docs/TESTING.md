@@ -1,5 +1,14 @@
 # 实际测试记录
 
+## 2026-12-01 资源搜索加入 Mikan 番剧与资源
+
+- `dotnet build -c Release` 无警告、无错误；102 项核心测试通过（新增 2 项，修改 2 项）。覆盖：Mikan 搜索页番剧列表解析（实体、海报、去重、列表外链接）、Mikan RSS 中 `<torrent><pubDate>` 按北京时间解析且不覆盖标准 `pubDate`、Mikan 搜索源地址与开关顺序、旧配置默认启用 Mikan。
+- `python tests/integration.py` 通过：模拟 Mikan 搜索页与搜索 RSS；番剧搜索只读到资源表格之前（表格后的条目不会出现）；空关键词返回 400；详情页 404 的作品回退为「全部字幕组」番剧 RSS。
+- `node tests/browser/smoke.cjs` 通过：搜索结果上方显示番剧海报与更新角标，点开与番剧日历相同的详情窗口（字幕组、订阅、AI 评析、跨源搜索）；Mikan 资源按发布时间排在最前；Mikan 搜索转订阅；设置页 Mikan 开关；无 JS 错误。另截图检查了桌面和 390px 手机布局。
+- `python tests/live_mikan.py`（新增搜索检查）对真实 mikanime.tv 通过：日历作品出现在按名搜索的番剧中，Mikan 搜索资源 55 条均有发布时间。另手动检查「葬送」：返回两部番剧；第一季（3141）详情页在 Mikan 上返回 404，回退后的番剧 RSS 有 772 条。
+- 由于本机 `bin/Release` 被残留的测试进程占用，集成与浏览器测试使用 `TEST_PUBLISH_DIR` 指向的 Debug 发布版运行。
+- 未验证：Mikan 搜索页在代理较慢时的耗时（Mikan 生成完整页面后才开始返回，提前停止读取只节省传输与解析）。
+
 ## 2026-11-26 媒体库首页改版与 README 截图更新
 
 - 只改了前端、测试与文档，后端代码未变动，本次未重新运行核心测试与 `tests/integration.py`。
