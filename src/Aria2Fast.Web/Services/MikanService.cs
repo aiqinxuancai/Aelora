@@ -17,8 +17,11 @@ public sealed class MikanService(StateStore store, HttpGateway http, IMemoryCach
     private readonly SemaphoreSlim imageGate = new(6);
 
     /// <summary>A page from the site in use, and that site, for resolving its links. <paramref name="until"/> stops reading at a marker.</summary>
-    private Task<(string Root, string Html)> Page(string path, CancellationToken ct, string? until = null) =>
-        sites.Use(async root => (root, until == null ? await http.GetTextAsync(root + path, ct) : await http.GetTextUntilAsync(root + path, until, ct)), ct);
+    private async Task<(string Root, string Html)> Page(string path, CancellationToken ct, string? until = null)
+    {
+        var root = await sites.Root(ct);
+        return (root, until == null ? await http.GetTextAsync(root + path, ct) : await http.GetTextUntilAsync(root + path, until, ct));
+    }
 
     private static void ValidateId(string id)
     {
@@ -168,7 +171,7 @@ public sealed class MikanService(StateStore store, HttpGateway http, IMemoryCach
         try
         {
             if (cache.TryGetValue(key, out hit)) return hit;
-            var data = await sites.Use(root => http.GetBytesAsync(root + path, 4 * 1024 * 1024, ct), ct);
+            var data = await http.GetBytesAsync(await sites.Root(ct) + path, 4 * 1024 * 1024, ct);
             hit = (data, LibraryService.ImageExtension(data) is { } extension ? LibraryService.ContentType(extension) : throw new InvalidDataException("Mikan 返回的不是图片"));
             cache.Set(key, hit, new MemoryCacheEntryOptions { SlidingExpiration = TimeSpan.FromMinutes(30), AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(6) });
             return hit;

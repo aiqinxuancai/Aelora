@@ -17,10 +17,9 @@ public sealed partial class FeedService(HttpGateway http, StateStore store, Mika
         var settings = store.Read().Settings;
         // Mikan feeds are read from the site in use, whichever Mikan address the subscription was saved with.
         if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && MikanSites.IsMikan(uri, settings))
-            return await mikan.Use(root => Get(MikanSites.Move(uri, root).AbsoluteUri), ct);
-        return await Get(url);
+            url = MikanSites.Move(uri, await mikan.Root(ct)).AbsoluteUri;
         // Torznab subscription URLs are stored without the API key; it is added only for the outgoing request.
-        async Task<FeedPreview> Get(string target) => Parse(await http.GetTextAsync(TorznabUrls.WithApiKey(target, settings), ct), target);
+        return Parse(await http.GetTextAsync(TorznabUrls.WithApiKey(url, settings), ct), url);
     }
 
     public static FeedPreview Parse(string xml, string baseUrl)

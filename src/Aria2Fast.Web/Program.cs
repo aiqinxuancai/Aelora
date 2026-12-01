@@ -24,6 +24,8 @@ builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Ad
 builder.Services.AddSingleton<StateStore>();
 builder.Services.AddSingleton<HttpGateway>();
 builder.Services.AddSingleton<MikanSites>();
+// First hosted service: the Mikan site check starts in the background before the other services need it.
+builder.Services.AddHostedService(p => p.GetRequiredService<MikanSites>());
 builder.Services.AddSingleton<AriaRpc>();
 builder.Services.AddSingleton<DownloadPaths>();
 builder.Services.AddSingleton<FeedService>();
@@ -122,8 +124,6 @@ api.MapLibrary();
 app.Map("/api/{**path}", () => Results.NotFound(new { error = "接口不存在" }));
 app.MapFallbackToFile("index.html");
 app.Lifetime.ApplicationStarted.Register(() => app.Services.GetRequiredService<DesktopService>().Started(app.Urls));
-// Pick the Mikan site in the background, so the first page that needs it rarely waits.
-app.Lifetime.ApplicationStarted.Register(() => _ = app.Services.GetRequiredService<MikanSites>().Root());
 try
 {
     await app.RunAsync();

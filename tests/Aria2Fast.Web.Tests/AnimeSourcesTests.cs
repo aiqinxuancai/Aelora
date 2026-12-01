@@ -208,7 +208,6 @@ static class AnimeSourcesTests
             Check(!MikanSites.IsMikan(new Uri("https://acg.rip/.xml"), web) && !MikanSites.IsMikan(new Uri("ftp://mikanani.me/a"), web));
             Check(MikanSites.Move(new Uri("https://mikanani.me/RSS/Bangumi?bangumiId=1&subgroupid=2#x"), "http://127.0.0.1:81").AbsoluteUri == "http://127.0.0.1:81/RSS/Bangumi?bangumiId=1&subgroupid=2");
             Check(TorrentDownloadService.IsMikan(new Uri("https://mirror.example:8443/Download/a.torrent"), web) && !TorrentDownloadService.IsMikan(new Uri("https://mikanani.me/Home/Bangumi/1"), web));
-            Check(MikanSites.IsConnectionFailure(new HttpRequestException("refused")) && !MikanSites.IsConnectionFailure(new HttpRequestException("404", null, System.Net.HttpStatusCode.NotFound)));
         });
         Test("Mikan posters: image paths only, served through this server and mapped back", () =>
         {

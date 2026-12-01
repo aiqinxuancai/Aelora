@@ -8,14 +8,14 @@ public sealed record MikanSiteStatus(string Url, bool Available, long? ElapsedMs
 
 /// <summary>
 /// Picks the Mikan site every request uses: the first configured site that answers through the proxy.
-/// Checked at startup, whenever the sites or the proxy change, and again when the site in use stops answering.
+/// Sites are only checked in the background: when the server starts, after the sites or the proxy change, and from the
+/// settings page. Requests never start a check; they use its result.
 /// </summary>
-public sealed class MikanSites(StateStore store, HttpGateway http)
+public sealed class MikanSites(StateStore store, HttpGateway http) : IHostedService
 {
     /// <summary>Official addresses; links to them are treated as Mikan links even when they are not in the list.</summary>
     private static readonly string[] KnownHosts = ["mikanani.me", "mikanime.tv", "mikanani.tv"];
     private static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan RecheckInterval = TimeSpan.FromSeconds(30);
     private readonly object gate = new();
     private Task<string>? check;
     private int generation;
@@ -23,32 +23,44 @@ public sealed class MikanSites(StateStore store, HttpGateway http)
     private DateTimeOffset? checkedAt;
     private List<MikanSiteStatus> results = [];
 
-    /// <summary>The site in use. The first call (and the first after a settings change) waits for the check, at most about 10 seconds.</summary>
-    public Task<string> Root(CancellationToken ct = default)
+    // Registered before the other background services, so the first subscription check and library scan find it under way.
+    Task IHostedService.StartAsync(CancellationToken cancellationToken)
     {
-        var settings = store.Read().Settings;
-        var key = string.Join('\n', settings.MikanSites) + "\n" + settings.ProxyUrl;
-        lock (gate)
-        {
-            if (check == null || checkedFor != key) { checkedFor = key; check = Start(settings); }
-            return check.WaitAsync(ct);
-        }
+        Recheck();
+        return Task.CompletedTask;
     }
 
-    /// <summary>All configured sites, the one in use first: the order to try when a request may fail over.</summary>
+    Task IHostedService.StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>
+    /// The site in use. Requests never start a check: they take the result of the last one, waiting only while one is
+    /// running (just after startup or a settings change, at most about 10 seconds). Before any check, the first configured site.
+    /// </summary>
+    public async Task<string> Root(CancellationToken ct = default)
+    {
+        Task<string>? current;
+        lock (gate) current = check;
+        return current == null ? Preferred(store.Read().Settings) : await current.WaitAsync(ct);
+    }
+
+    /// <summary>All configured sites, the one in use first: the order in which torrent downloads fail over.</summary>
     public async Task<List<string>> Ordered(CancellationToken ct = default)
     {
         var active = await Root(ct);
         return [active, .. store.Read().Settings.MikanSites.Where(s => !s.Equals(active, StringComparison.OrdinalIgnoreCase))];
     }
 
-    /// <summary>Checks every site again now, for the settings page.</summary>
-    public async Task<object> Recheck(CancellationToken ct)
+    /// <summary>Starts checking the sites in the background. With <paramref name="onlyIfChanged"/>, nothing is done when the sites and the proxy are those last checked.</summary>
+    public Task<string> Recheck(bool onlyIfChanged = false)
     {
-        await Root(ct);
-        lock (gate) check = Start(store.Read().Settings);
-        await Root(ct);
-        return Status();
+        var settings = store.Read().Settings;
+        var key = string.Join('\n', settings.MikanSites) + "\n" + settings.ProxyUrl;
+        lock (gate)
+        {
+            if (onlyIfChanged && check != null && key == checkedFor) return check;
+            checkedFor = key;
+            return check = Run(settings, ++generation);
+        }
     }
 
     public object Status()
@@ -63,29 +75,6 @@ public sealed class MikanSites(StateStore store, HttpGateway http)
             };
     }
 
-    /// <summary>
-    /// Runs a request against the site in use. When the site cannot be reached, the sites are checked again
-    /// (at most every 30 seconds) and the request is retried once on the newly chosen site.
-    /// </summary>
-    public async Task<T> Use<T>(Func<string, Task<T>> request, CancellationToken ct)
-    {
-        var root = await Root(ct);
-        try { return await request(root); }
-        catch (Exception ex) when (!ct.IsCancellationRequested && IsConnectionFailure(ex))
-        {
-            Task<string> next;
-            lock (gate)
-            {
-                if (check is { IsCompletedSuccessfully: true } done && done.Result == root && DateTimeOffset.UtcNow - checkedAt > RecheckInterval)
-                    check = Start(store.Read().Settings);
-                next = check!;
-            }
-            var other = await next.WaitAsync(ct);
-            if (other == root) throw;
-            return await request(other);
-        }
-    }
-
     /// <summary>A link to any configured or official Mikan site.</summary>
     public static bool IsMikan(Uri uri, WebSettings settings) => uri.Scheme is "http" or "https"
         && (KnownHosts.Contains(uri.Host, StringComparer.OrdinalIgnoreCase)
@@ -94,13 +83,10 @@ public sealed class MikanSites(StateStore store, HttpGateway http)
     /// <summary>The same path and query on another Mikan site.</summary>
     public static Uri Move(Uri uri, string site) => new UriBuilder(site) { Path = uri.AbsolutePath, Query = uri.Query, Fragment = "" }.Uri;
 
-    /// <summary>The site could not be reached at all, as opposed to answering with an error.</summary>
-    public static bool IsConnectionFailure(Exception ex) => ex is HttpRequestException { StatusCode: null } or OperationCanceledException or IOException;
+    private static string Preferred(WebSettings settings) => settings.MikanSites.FirstOrDefault() ?? WebSettings.DefaultMikanSites[0];
 
-    /// <summary>Called under the lock. A check that a newer one replaced neither reports nor logs, even if it finishes last.</summary>
-    private Task<string> Start(WebSettings settings) => Check(settings, ++generation);
-
-    private async Task<string> Check(WebSettings settings, int number)
+    /// <summary>Started under the lock. A check that a newer one replaced neither reports nor logs, even if it finishes last.</summary>
+    private async Task<string> Run(WebSettings settings, int number)
     {
         var sites = settings.MikanSites.Count > 0 ? settings.MikanSites : [.. WebSettings.DefaultMikanSites];
         var checks = await Task.WhenAll(sites.Select(CheckOne));
@@ -130,7 +116,8 @@ public sealed class MikanSites(StateStore store, HttpGateway http)
                 ? new(site, true, timer.ElapsedMilliseconds, null)
                 : new(site, false, null, "返回的不是 Mikan 页面");
         }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or InvalidDataException or ArgumentException)
+        // Any failure only means the site is not usable; a check must always finish with a result.
+        catch (Exception ex)
         {
             return new(site, false, null, ex switch
             {

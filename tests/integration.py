@@ -33,6 +33,7 @@ TORZNAB_KEY = 'fixture-key'
 INFO_HASH = '0123456789abcdef0123456789abcdef01234567'
 BGM_AGENTS = []
 MIKAN_IMAGES = []
+MIKAN_CHECKS = []
 
 
 def bencode(value):
@@ -123,6 +124,7 @@ class Fixtures(BaseHTTPRequestHandler):
         if self.path.startswith('/file'):
             return self.reply(PAYLOAD, 'application/octet-stream')
         if self.path == '/':
+            MIKAN_CHECKS.append(time.time())  # Only the site check requests the home page in these tests.
             return self.reply((ROOT / 'tests/fixtures/mikan-calendar.html').read_bytes(), 'text/html')
         if self.path.startswith('/images/'):
             MIKAN_IMAGES.append(self.path)
@@ -398,20 +400,26 @@ def start_app(real=False, password=None):
 
 
 def check_mikan_sites(api, fixture):
-    """Site list: checked through the proxy, first reachable one used everywhere, posters served by this server."""
+    """Site list: checked in the background through the proxy, first reachable one used everywhere, posters served by this server."""
     config = api('/state')['settings']
     assert config['mikanSites'] == [fixture] and 'mikanBaseUrl' not in config and 'mikanFallbackUrl' not in config, config
     status = api('/mikan/sites')
     assert status['active'] == fixture and status['sites'][0]['available'] and status['sites'][0]['elapsedMs'] is not None, status
+    checks = len(MIKAN_CHECKS)
     api('/settings', 'PUT', {**config, 'mikanSites': [fixture + '/mikan']}, expected=400)
     api('/settings', 'PUT', {**config, 'mikanSites': ['', ' ']}, expected=400)
-    # An unreachable first site is skipped; Mikan links saved with any address are read from the site in use.
+    # Saving other settings keeps the result; changing the sites checks them again in the background.
+    api('/settings', 'PUT', {**config, 'subscriptionIntervalMinutes': 30})
+    assert api('/mikan/sites')['checkedAt'] == status['checkedAt'] and len(MIKAN_CHECKS) == checks
     dead = 'http://127.0.0.1:1'
     api('/settings', 'PUT', {**config, 'mikanSites': [dead + '/', fixture, fixture + '/']})
     assert api('/state')['settings']['mikanSites'] == [dead, fixture]
-    status = api('/mikan/sites/check', 'POST')
+    status = api('/mikan/sites')
     assert status['active'] == fixture and [s['available'] for s in status['sites']] == [False, True], status
-    assert status['sites'][0]['error'], status
+    assert status['sites'][0]['error'] and len(MIKAN_CHECKS) == checks + 1, status
+    assert api('/mikan/sites/check', 'POST')['active'] == fixture and len(MIKAN_CHECKS) == checks + 2
+    checks = len(MIKAN_CHECKS)
+    # An unreachable first site is skipped; Mikan links saved with any address are read from the site in use.
     preview = api('/subscriptions/preview', 'POST', {'url': 'https://mikanani.me/RSS/Bangumi?bangumiId=123&subgroupid=1', 'filter': '', 'isFilterRegex': False})
     assert preview['title'] == '测试订阅' and preview['items'], preview
     calendar = api('/anime?year=2025&season=' + parse.quote('夏'))
@@ -428,9 +436,12 @@ def check_mikan_sites(api, fixture):
     assert poster == POSTER and headers['Content-Type'] == 'image/png', headers
     api('/anime/999999/poster', expected=404)
     api('/anime/abc/poster', expected=400)
+    api('/anime/mikan/search?q=' + parse.quote('测试作品'))
+    api('/anime/123?generateAi=false')
+    assert len(MIKAN_CHECKS) == checks, 'Requests use the chosen site and never check the sites themselves'
     api('/settings', 'PUT', {**config, 'mikanSites': [fixture]})
     assert [(s['url'], s['available']) for s in api('/mikan/sites')['sites']] == [(fixture, True)]
-    print('PASS Mikan sites: list validation, unreachable site skipped, any Mikan address read from the site in use, posters through the server')
+    print('PASS Mikan sites: checked in the background only, list validation, unreachable site skipped, any Mikan address read from the site in use, posters through the server')
 
 
 def check_subscription_names(api, fixture, node):

@@ -70,7 +70,7 @@ public static class ConfigurationEndpoints
             // The download directory or library switches may have changed.
             if (input.Library.Enabled) library.RequestScan();
             // Check the Mikan sites again in the background if they or the proxy changed.
-            _ = mikan.Root(CancellationToken.None);
+            _ = mikan.Recheck(onlyIfChanged: true);
             return Results.Ok(new { ok = true });
         });
         api.MapGet("/local/diagnostics", (LocalDiagnostics diagnostics, CancellationToken ct) => diagnostics.Inspect(ct));

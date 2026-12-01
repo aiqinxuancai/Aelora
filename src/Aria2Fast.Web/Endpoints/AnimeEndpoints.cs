@@ -26,7 +26,7 @@ public static class AnimeEndpoints
         });
         // Waits for a check in progress, so the settings page shows its result.
         api.MapGet("/mikan/sites", async (MikanSites sites, CancellationToken ct) => { await sites.Root(ct); return sites.Status(); });
-        api.MapPost("/mikan/sites/check", (MikanSites sites, CancellationToken ct) => sites.Recheck(ct));
+        api.MapPost("/mikan/sites/check", async (MikanSites sites, CancellationToken ct) => { await sites.Recheck().WaitAsync(ct); return sites.Status(); });
         api.MapPost("/anime/{id}/review", async (string id, bool? refresh, MikanService mikan, AiService ai, CancellationToken ct) =>
         {
             if (!System.Text.RegularExpressions.Regex.IsMatch(id, @"^\d{1,12}$")) throw new ArgumentException("番剧 ID 无效");

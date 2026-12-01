@@ -145,6 +145,13 @@ try
         var detail = mikan.Detail("123", CancellationToken.None).GetAwaiter().GetResult();
         Assert(detail.Summary == translated && System.Text.Json.JsonSerializer.Serialize(detail.Review) == System.Text.Json.JsonSerializer.Serialize(review));
     });
+    Test("Mikan requests never start a site check: before the background one they use the first configured site", () =>
+    {
+        var sites = new MikanSites(store, new HttpGateway(store));
+        Assert(sites.Root().GetAwaiter().GetResult() == store.Read().Settings.MikanSites[0]);
+        Assert(sites.Ordered().GetAwaiter().GetResult().SequenceEqual(store.Read().Settings.MikanSites));
+        Assert(System.Text.Json.JsonSerializer.Serialize(sites.Status()) == "{\"active\":null,\"checking\":false,\"checkedAt\":null,\"sites\":[]}");
+    });
     Test("Atomic persistence and snapshot isolation", () => { store.Update(s => s.Settings.ProxyUrl = "https://example.com"); var copy = store.Read(); copy.Settings.ProxyUrl = "changed"; Assert(new StateStore(config).Read().Settings.ProxyUrl == "https://example.com"); store.Update(s => s.Settings.ProxyUrl = ""); });
     Test("Failed state update does not change persisted data", () => { Throws<InvalidOperationException>(() => store.Update(s => { s.SelectedNodeId = "bad"; throw new InvalidOperationException(); })); Assert(store.Read().SelectedNodeId == "local"); });
     Test("Desktop backup imports and deduplicates", () => { var backup = new BackupService(store); const string json = "[{\"Url\":\"https://example.com/rss\",\"Name\":\"测试\",\"Path\":\"/downloads\",\"AlreadyAddedDownloadModel\":[{\"Url\":\"https://example.com/old\",\"Name\":\"旧集\"}]}]"; Assert(backup.Import(json) == 1); Assert(backup.Import(json) == 0); var item = store.Read().Subscriptions.Single(); Assert(item.Initialized && item.Directory == "/downloads" && item.History.Count == 1); });
