@@ -218,6 +218,10 @@ static class AnimeSourcesTests
             var poster = MikanCalendarParser.Poster("/images/Bangumi/a b.jpg?w=1&h=2");
             Check(poster == "/api/anime/image?path=%2Fimages%2FBangumi%2Fa%20b.jpg%3Fw%3D1%26h%3D2" && MikanCalendarParser.PosterPathOf(poster) == "/images/Bangumi/a b.jpg?w=1&h=2");
             Check(MikanCalendarParser.PosterPathOf("https://elsewhere.example/a.jpg") == null);
+            // Thumbnails ask Mikan for their own size, cropped to 2:3, whatever size the calendar card used.
+            Check(MikanCalendarParser.PosterAt("/images/Bangumi/a.jpg?width=400&height=400&format=webp", 96) == "/images/Bangumi/a.jpg?width=96&height=144&format=webp");
+            Check(MikanCalendarParser.PosterAt("/images/Bangumi/a.jpg", 144) == "/images/Bangumi/a.jpg?width=144&height=216&format=webp");
+            Check(MikanService.PosterWidths.SequenceEqual([96, 144]));
         });
         Test("Subscription names from the feed: Mikan works and groups, search keywords, titles, sites", () =>
         {

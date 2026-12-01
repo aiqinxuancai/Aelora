@@ -137,10 +137,21 @@ public sealed class MikanService(StateStore store, HttpGateway http, IMemoryCach
         return await Enrich(detail, ct, generateAi);
     }
 
-    /// <summary>Poster of a bangumi for subscription cards: from a calendar or search card seen earlier, otherwise from the top of its page.</summary>
-    public async Task<(byte[] Data, string Type)> Poster(string id, CancellationToken ct)
+    /// <summary>
+    /// Thumbnail widths for subscription cards, whose poster box is 46 CSS px wide: 2x and 3x. Browsers shrink a 400 px poster
+    /// to that size with jagged edges, while halving the 2x image keeps 1x screens crisp.
+    /// </summary>
+    public static readonly int[] PosterWidths = [96, 144];
+
+    /// <summary>
+    /// Poster of a bangumi for subscription cards, at one of <see cref="PosterWidths"/> (the largest by default), cropped to 2:3.
+    /// Found on a calendar or search card seen earlier, otherwise at the top of its page.
+    /// </summary>
+    public async Task<(byte[] Data, string Type)> Poster(string id, int? width, CancellationToken ct)
     {
         ValidateId(id);
+        var size = width ?? PosterWidths[^1];
+        if (!PosterWidths.Contains(size)) throw new ArgumentException("海报尺寸无效");
         var key = $"mikan-poster:{id}";
         if (!cache.TryGetValue<string?>(key, out var path))
         {
@@ -153,7 +164,7 @@ public sealed class MikanService(StateStore store, HttpGateway http, IMemoryCach
             catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound) { path = null; }
             cache.Set(key, path, path == null ? TimeSpan.FromHours(1) : TimeSpan.FromDays(1));
         }
-        return path == null ? throw new FileNotFoundException("Mikan 没有这部番剧的海报") : await Image(path, ct);
+        return path == null ? throw new FileNotFoundException("Mikan 没有这部番剧的海报") : await Image(MikanCalendarParser.PosterAt(path, size), ct);
     }
 
     /// <summary>div.bangumi-poster with style="background-image: url('/images/Bangumi/...')".</summary>

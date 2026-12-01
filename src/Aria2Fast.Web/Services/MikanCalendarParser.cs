@@ -23,6 +23,9 @@ public static class MikanCalendarParser
     /// <summary>Posters are served through this server (see MikanService.Image), so they come from the site in use, through the proxy.</summary>
     public static string Poster(string? value) => PosterPath(value) is { } path ? ImageEndpoint + Uri.EscapeDataString(path) : "";
 
+    /// <summary>The same Mikan image at another width, cropped to 2:3 by Mikan itself (it resizes on request).</summary>
+    public static string PosterAt(string path, int width) => path.Split('?', 2)[0] + $"?width={width}&height={width * 3 / 2}&format=webp";
+
     /// <summary>The Mikan image path behind a <see cref="Poster"/> address.</summary>
     public static string? PosterPathOf(string poster) => poster.StartsWith(ImageEndpoint, StringComparison.Ordinal) ? Uri.UnescapeDataString(poster[ImageEndpoint.Length..]) : null;
 

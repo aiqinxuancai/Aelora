@@ -18,9 +18,9 @@ public static class AnimeEndpoints
             context.Response.Headers.CacheControl = "private, max-age=604800";
             return Results.File(data, type);
         });
-        api.MapGet("/anime/{id}/poster", async (string id, MikanService mikan, HttpContext context, CancellationToken ct) =>
+        api.MapGet("/anime/{id}/poster", async (string id, int? w, MikanService mikan, HttpContext context, CancellationToken ct) =>
         {
-            var (data, type) = await mikan.Poster(id, ct);
+            var (data, type) = await mikan.Poster(id, w, ct);
             context.Response.Headers.CacheControl = "private, max-age=86400";
             return Results.File(data, type);
         });

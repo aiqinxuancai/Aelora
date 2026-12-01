@@ -11,6 +11,10 @@ function ago(value){
   if(minutes<43200)return Math.floor(minutes/1440)+' 天前检查';
   return time(value)+' 检查';
 }
+// Mikan posters come at the thumbnail's own size (2x / 3x of its 46 px box, cropped to 2:3): a 400 px poster shrunk by the browser looks jagged.
+const posterAttributes=url=>/^\/api\/anime\/\d+\/poster$/.test(url)
+  ?'src="'+esc(url)+'?w=96" srcset="'+esc(url)+'?w=96 96w, '+esc(url)+'?w=144 144w" sizes="(max-width: 760px) 40px, 46px"'
+  :'src="'+esc(url)+'"';
 function subscriptionCard(s,showNode){
   const id=esc(s.id);
   const submitted=s.history.filter(h=>!h.skipped).length;
@@ -20,7 +24,7 @@ function subscriptionCard(s,showNode){
     :rules.map(([label,value,regex])=>'<span class="sub-rule" title="'+label+(regex?'（正则）':'')+'：'+esc(value)+'"><small>'+label+(regex?' .*':'')+'</small><span>'+esc(value)+'</span></span>');
   const meta=['<span>已提交 <b>'+submitted+'</b></span>','<span title="最近检查：'+esc(time(s.lastChecked))+'">'+esc(ago(s.lastChecked))+'</span>',node?'<span title="下载节点">↓ '+esc(node)+'</span>':'',...extra].join('');
   // Mikan's poster first, then the media library's; the image is removed when none loads.
-  const poster=s.posters?.length?'<div class="sub-poster" aria-hidden="true"><img alt="" loading="lazy" data-poster="0" src="'+esc(s.posters[0])+'"></div>':'';
+  const poster=s.posters?.length?'<div class="sub-poster" aria-hidden="true"><img alt="" loading="lazy" data-poster="0" '+posterAttributes(s.posters[0])+'></div>':'';
   return '<article class="sub-card'+(s.enabled?'':' paused')+(poster?' has-poster':'')+'" data-sub-id="'+id+'">'+poster+'<div class="sub-main">'+
     '<div class="sub-title"><h3 title="'+esc(s.name+'\n'+maskSecrets(s.url))+'">'+esc(s.name)+'</h3>'+(s.enabled?'':'<span class="badge paused">已暂停</span>')+'</div>'+
     '<div class="sub-meta">'+meta+'</div>'+
@@ -34,7 +38,7 @@ export async function subscriptions(){
   $('#content').innerHTML=heading('我的订阅','每 '+state.config.settings.subscriptionIntervalMinutes+' 分钟自动检查'+(list.length?' · '+active+' 个追更中'+(list.length>active?'，'+(list.length-active)+' 个已暂停':''):''),'<button id="check-subs">↻ 立即检查</button><button id="new-sub" class="primary">＋ 添加订阅</button>')+'<div class="card-grid sub-grid">'+list.map(s=>subscriptionCard(s,showNode)).join('')+'</div>'+(!list.length?'<div class="panel">'+empty('开始你的第一份订阅','添加 RSS 地址，或前往「发现番剧」选择喜欢的作品。','◉')+'</div>':'');
   $('#content').querySelectorAll('.sub-poster img').forEach(img=>img.addEventListener('error',()=>{
     const s=list.find(x=>x.id===img.closest('.sub-card').dataset.subId);const next=Number(img.dataset.poster)+1;
-    if(s?.posters?.[next]){img.dataset.poster=next;img.src=s.posters[next];return;}
+    if(s?.posters?.[next]){img.dataset.poster=next;img.removeAttribute('srcset');img.removeAttribute('sizes');img.src=s.posters[next];return;}
     img.closest('.sub-card').classList.remove('has-poster');img.parentElement.remove();
   }));
   $('#new-sub').onclick=()=>editSubscription();$('#check-subs').onclick=e=>run(async()=>{showCheck(await api('/subscriptions/check','POST',{}));await subscriptions();},e.target);

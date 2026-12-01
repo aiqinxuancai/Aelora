@@ -434,6 +434,11 @@ def check_mikan_sites(api, fixture):
         api('/anime/image?path=' + parse.quote(bad, safe=''), expected=400)
     poster, headers = api('/anime/123/poster', raw=True)
     assert poster == POSTER and headers['Content-Type'] == 'image/png', headers
+    # Thumbnails are requested from Mikan at their own size, cropped to 2:3 (the calendar card used a square).
+    assert MIKAN_IMAGES[-1] == '/images/Bangumi/calendar-123.png?width=144&height=216&format=webp', MIKAN_IMAGES[-1]
+    api('/anime/123/poster?w=96', raw=True)
+    assert MIKAN_IMAGES[-1] == '/images/Bangumi/calendar-123.png?width=96&height=144&format=webp', MIKAN_IMAGES[-1]
+    api('/anime/123/poster?w=400', expected=400)
     api('/anime/999999/poster', expected=404)
     api('/anime/abc/poster', expected=400)
     api('/anime/mikan/search?q=' + parse.quote('测试作品'))

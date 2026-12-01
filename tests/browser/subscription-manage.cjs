@@ -17,6 +17,9 @@ module.exports=async function verifySubscriptionManagement(page,fixture){
   const card=id=>page.locator('.sub-card[data-sub-id="'+id+'"]');
   await card(linked.id).locator('.sub-poster img').waitFor();
   await page.waitForFunction(id=>document.querySelector('.sub-card[data-sub-id="'+id+'"] .sub-poster img')?.naturalWidth>0,linked.id);
+  const thumb=card(linked.id).locator('.sub-poster img');
+  assert.equal(await thumb.getAttribute('srcset'),'/api/anime/123/poster?w=96 96w, /api/anime/123/poster?w=144 144w');
+  assert.match(await thumb.evaluate(img=>img.currentSrc),/\/api\/anime\/123\/poster\?w=96$/,'1x screens take the 2x thumbnail, not a full-size poster');
   assert.equal(await card(linked.id).evaluate(x=>x.classList.contains('has-poster')),true);
   await page.waitForFunction(id=>!document.querySelector('.sub-card[data-sub-id="'+id+'"] .sub-poster'),missing.id);
   assert.equal(await card(missing.id).evaluate(x=>x.classList.contains('has-poster')),false,'A poster that fails to load is removed');
