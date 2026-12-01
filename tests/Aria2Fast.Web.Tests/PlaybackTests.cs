@@ -172,6 +172,11 @@ static class PlaybackTests
 
             Test("External links: signed per video and revoked by a password change", () =>
             {
+                store.Update(s => s.PasswordHash = "");
+                var openToken = links.Token(Id(1));
+                Check(service.Open(openToken) == Path.Combine(root, "Work", "[G] Work - 01.mkv"));
+                store.Update(s => s.PasswordHash = "first-hash");
+                Check(service.Open(openToken) == null);
                 var link = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(service.Link(Id(1)), StateStore.Json))!["url"]!.ToString();
                 Check(link.StartsWith("/media/") && link.EndsWith("/" + Uri.EscapeDataString("[G] Work - 01.mkv")), link);
                 var token = link.Split('/')[2];
@@ -181,6 +186,9 @@ static class PlaybackTests
                 Check(other.EpisodeId(token) == null); // another key ring
                 store.Update(s => s.PasswordHash = "second-hash");
                 Check(service.Open(token) == null);
+                var beforeClear = links.Token(Id(1));
+                store.Update(s => s.PasswordHash = "");
+                Check(service.Open(beforeClear) == null);
                 var fresh = links.Token(Id(2));
                 File.Delete(Path.Combine(root, "Work", "[G] Work - 02.mp4"));
                 Check(links.EpisodeId(fresh) == Id(2) && service.Open(fresh) == null); // file gone

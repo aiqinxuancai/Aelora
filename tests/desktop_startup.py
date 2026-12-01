@@ -34,8 +34,9 @@ with tempfile.TemporaryDirectory(prefix='aria-desktop-test-') as data, socket.so
     occupied.listen()
     second.listen()
     env = {**os.environ, 'ARIA2FAST_DATA_DIR': data, 'ARIA2FAST_LOCAL_ENABLED': 'false',
-           'ARIA2FAST_DESKTOP': 'false', 'ARIA2FAST_PASSWORD': 'desktop-test-password',
+           'ARIA2FAST_DESKTOP': 'false',
            'ASPNETCORE_URLS': f'http://127.0.0.1:{port}'}
+    env.pop('ARIA2FAST_PASSWORD', None)
     with open(Path(data) / 'startup.log', 'w', encoding='utf-8') as log:
         process = subprocess.Popen(command, env=env, cwd=data if publish else root / 'src/Aria2Fast.Web', stdout=log, stderr=subprocess.STDOUT)
         try:
@@ -50,6 +51,7 @@ with tempfile.TemporaryDirectory(prefix='aria-desktop-test-') as data, socket.so
                     time.sleep(.1)
             else:
                 raise AssertionError(Path(data, 'startup.log').read_text(encoding='utf-8'))
+            assert not (Path(data) / 'initial-password.txt').exists()
             assert urlopen(base).status == 200
             assert 'desktopSettings' in urlopen(base + '/js/desktop-settings.js').read().decode()
             client = build_opener(ProxyHandler({}), HTTPCookieProcessor())
@@ -58,8 +60,9 @@ with tempfile.TemporaryDirectory(prefix='aria-desktop-test-') as data, socket.so
                     data=json.dumps(body).encode() if body is not None else None,
                     headers={'Content-Type':'application/json', 'X-Aria2Fast':'1'})
                 return json.load(client.open(request))
-            api('/auth/login','POST',{'password':'desktop-test-password'})
+            assert api('/auth') == {'authenticated': True, 'passwordRequired': False}
             state = api('/state')
+            assert state['auth'] == {'passwordRequired': False, 'managedByEnv': False}
             assert state['desktop']['available'] is False
             assert state['desktop']['url'] == base + '/'
             for endpoint, method, body in [('/desktop/autostart','PUT',{'enabled':True}),('/desktop/shortcut','POST',None)]:

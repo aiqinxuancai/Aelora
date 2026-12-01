@@ -6,7 +6,7 @@
 
 默认 `compose.yaml` 只拉取 GHCR 镜像，不需要源码或 Dockerfile，可直接用于 Unraid Compose Manager 等管理器。
 
-1. 复制 `.env.example` 为 `.env`，填写 `ARIA2FAST_PASSWORD`（至少 12 个字符；留空则自动生成随机密码）。
+1. 复制 `.env.example` 为 `.env`（可选；默认无需密码，如需启用登录密码，可填写至少 12 个字符的 `ARIA2FAST_PASSWORD`，或在启动后到设置中心设置）。
 2. 执行 `docker compose pull`，然后 `docker compose up -d`。
 
 镜像内置 aria2，以非 root 用户运行，对外公开 Web `8080`、BT TCP `16888` 和 DHT UDP `16888` 端口；Aria2 RPC 只在容器内部监听。
@@ -25,10 +25,9 @@
 
 | 卷 | 容器路径 | 内容 |
 | --- | --- | --- |
-| `app-data` | `/data` | 配置、订阅历史、Aria2 会话、Cookie 密钥、初始密码 |
+| `app-data` | `/data` | 配置、订阅历史、Aria2 会话、Cookie 密钥 |
 | `downloads` | `/downloads` | 下载的文件 |
 
-- 查看随机初始密码：`docker compose exec aria2fast cat /data/initial-password.txt`
 - 想把文件直接存到宿主机目录，可把命名卷改为目录映射，例如 `/mnt/media/downloads:/downloads`。容器以 `app` 用户（UID 1654）运行，需确保该目录可读写，例如 `sudo chown -R 1654:1654 /mnt/media/downloads`。
 - 更新镜像时保留两个卷。不要用 `docker compose down -v`，它会删除数据卷。
 
@@ -36,7 +35,7 @@
 
 | 环境变量 | 用途 |
 | --- | --- |
-| `ARIA2FAST_PASSWORD` | 至少 12 个字符的管理员密码，每次启动时应用；设置后密码由环境变量管理 |
+| `ARIA2FAST_PASSWORD` | 可选，至少 12 个字符的管理员密码，每次启动时应用；留空则默认无需密码（可在设置中心设置）；设置后密码由环境变量管理 |
 | `ARIA2FAST_DATA_DIR` | 配置、订阅历史、Aria2 会话和 Cookie 密钥目录 |
 | `ARIA2FAST_DOWNLOAD_DIR` | 首次运行时的默认本地下载目录 |
 | `ARIA2FAST_LOCAL_ENABLED` | `true` / `false`，启动时覆盖本地引擎开关 |
@@ -55,15 +54,16 @@ macOS 运行 `Start.command`，或在终端执行 `./Aria2Fast.Web`。
 
 发行包自带 .NET 运行时和 aria2，macOS 包也包含所需动态库，无需安装 Homebrew。目前 macOS 版本没有 Apple Developer 签名或公证，首次启动可能需要在「系统设置 → 隐私与安全性」中允许。关闭终端窗口会停止服务。
 
-默认数据目录是程序目录下的 `data`，可用 `ARIA2FAST_DATA_DIR` 指定固定位置。初始密码保存在数据目录的 `initial-password.txt`，终端会显示它的实际路径。
+默认数据目录是程序目录下的 `data`，可用 `ARIA2FAST_DATA_DIR` 指定固定位置。默认无需密码，可在设置中心设置访问密码。
 
 开机自启、桌面快捷方式和端口占用处理见 [桌面集成](DESKTOP.md)。
 
 ## 公网访问与安全
 
+- 默认无需密码，开放到公网或不信任网络前请务必在「设置中心」或通过 `ARIA2FAST_PASSWORD` 设置访问密码。
 - 公网访问请使用 HTTPS 反向代理，并尽量限制访问来源。
 - 不要对外公开 Aria2 RPC 端口。
-- 配置文件包含服务密钥，请保护好数据目录或数据卷；登录后的设置页面会向浏览器返回可编辑的密钥。
+- 配置文件包含服务密钥，请保护好数据目录或数据卷；设置页面会向浏览器返回可编辑的密钥。
 - 账号为单管理员，不提供多用户隔离。
 
 ## 下载调优

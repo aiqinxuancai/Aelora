@@ -253,7 +253,7 @@ def free_port():
         return sock.getsockname()[1]
 
 
-def start_app(real=False):
+def start_app(real=False, password=None):
     server = ThreadingHTTPServer(('127.0.0.1', 0), Fixtures)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     fixture = f'http://127.0.0.1:{server.server_port}'
@@ -264,7 +264,11 @@ def start_app(real=False):
     logs = open(Path(data.name) / 'app.log', 'w', encoding='utf-8')
     port = free_port()
     base = f'http://127.0.0.1:{port}'
-    env = {**os.environ, 'ARIA2FAST_DESKTOP': 'false', 'ARIA2FAST_DATA_DIR': data.name, 'ARIA2FAST_DOWNLOAD_DIR': str(Path(data.name) / 'downloads'), 'ARIA2FAST_PASSWORD': PASSWORD, 'ARIA2FAST_LOCAL_ENABLED': str(real).lower(), 'ASPNETCORE_URLS': base, 'ASPNETCORE_ENVIRONMENT': 'Production'}
+    env = {**os.environ, 'ARIA2FAST_DESKTOP': 'false', 'ARIA2FAST_DATA_DIR': data.name, 'ARIA2FAST_DOWNLOAD_DIR': str(Path(data.name) / 'downloads'), 'ARIA2FAST_LOCAL_ENABLED': str(real).lower(), 'ASPNETCORE_URLS': base, 'ASPNETCORE_ENVIRONMENT': 'Production'}
+    if password is None:
+        env.pop('ARIA2FAST_PASSWORD', None)
+    else:
+        env['ARIA2FAST_PASSWORD'] = password
     published = os.environ.get('TEST_PUBLISH_DIR')
     if published:
         executable = Path(published).resolve() / ('Aria2Fast.Web.exe' if os.name == 'nt' else 'Aria2Fast.Web')
@@ -333,11 +337,20 @@ def start_app(real=False):
         return json.loads(content) if content else None
 
     assert request.urlopen(base).status == 200
-    api('/state', expected=401)
-    api('/auth/login', 'POST', {'password': PASSWORD}, expected=403, csrf=False)
-    api('/auth/login', 'POST', {'password': 'incorrect'}, expected=401)
-    api('/auth/login', 'POST', {'password': PASSWORD})
-    config = api('/state')
+    assert not (Path(data.name) / 'initial-password.txt').exists()
+    if password is None:
+        assert api('/auth') == {'authenticated': True, 'passwordRequired': False}
+        api('/nodes/local/select', 'POST', expected=403, csrf=False)
+        config = api('/state')
+        assert config['auth'] == {'passwordRequired': False, 'managedByEnv': False}, config['auth']
+    else:
+        assert api('/auth') == {'authenticated': False, 'passwordRequired': True}
+        api('/state', expected=401)
+        api('/auth/login', 'POST', {'password': password}, expected=403, csrf=False)
+        api('/auth/login', 'POST', {'password': 'incorrect'}, expected=401)
+        api('/auth/login', 'POST', {'password': password})
+        config = api('/state')
+        assert config['auth'] == {'passwordRequired': True, 'managedByEnv': True}, config['auth']
     if real:
         assert config['local']['running'] and not config['local']['error'], (config['local'], app_log())
     settings = config['settings']
@@ -778,6 +791,17 @@ def check_playback(api, fixture, base, work, touch):
     print('PASS media playback: Range streaming, subtitles, progress, signed links, Bangumi search, AI and manual episode numbers')
 
 
+def check_env_password():
+    _, _, api, cleanup, _ = start_app(False, password=PASSWORD)
+    try:
+        api('/auth/password', 'POST', {'currentPassword': PASSWORD, 'newPassword': PASSWORD + '-2'}, expected=400)
+        api('/auth/password/clear', 'POST', {'currentPassword': PASSWORD}, expected=400)
+        api('/auth/logout', 'POST')
+        api('/state', expected=401)
+    finally:
+        cleanup()
+
+
 def main():
     global FEED_VERSION
     parser = argparse.ArgumentParser()
@@ -786,13 +810,23 @@ def main():
     args = parser.parse_args()
     base, fixture, api, cleanup, data = start_app(args.real_aria)
     if args.serve:
-        print(json.dumps({'base': base, 'fixture': fixture, 'password': PASSWORD, 'data': data}), flush=True)
+        print(json.dumps({'base': base, 'fixture': fixture, 'password': '', 'data': data}), flush=True)
         try:
             sys.stdin.read()
         finally:
             cleanup()
         return
     try:
+        # Exercise setting a password from the default passwordless state.
+        api('/auth/password', 'POST', {'newPassword': 'too-short'}, expected=400)
+        api('/auth/password', 'POST', {'newPassword': PASSWORD})
+        assert api('/auth') == {'authenticated': False, 'passwordRequired': True}
+        api('/state', expected=401)
+        api('/auth/login', 'POST', {'password': PASSWORD}, expected=403, csrf=False)
+        api('/auth/login', 'POST', {'password': 'incorrect'}, expected=401)
+        api('/auth/login', 'POST', {'password': PASSWORD})
+        assert api('/state')['auth'] == {'passwordRequired': True, 'managedByEnv': False}
+
         node = 'local' if args.real_aria else 'fixture'
         version = api('/nodes/' + node + '/test', 'POST')
         assert version.get('version')
@@ -922,9 +956,19 @@ def main():
         backup = api('/backup')
         assert api('/backup/import', 'POST', backup)['imported'] == 0
         api('/not-a-route', expected=404)
-        api('/auth/logout', 'POST')
+        # Change password, verify session revocation, then clear password back to passwordless mode.
+        next_password = PASSWORD + '-next'
+        api('/auth/password', 'POST', {'currentPassword': 'wrong', 'newPassword': next_password}, expected=400)
+        api('/auth/password', 'POST', {'currentPassword': PASSWORD, 'newPassword': next_password})
         api('/state', expected=401)
-        print('PASS integration: auth/CSRF, RPC, download, subscriptions/dedup, Mikan, four AI protocols, backup, logout' + ('; real bundled aria2 verified' if args.real_aria else '; RPC and external services use fixtures'))
+        api('/auth/login', 'POST', {'password': next_password})
+        api('/auth/password/clear', 'POST', {'currentPassword': 'wrong'}, expected=400)
+        api('/auth/password/clear', 'POST', {'currentPassword': next_password})
+        assert api('/auth') == {'authenticated': True, 'passwordRequired': False}
+        assert api('/state')['auth'] == {'passwordRequired': False, 'managedByEnv': False}
+        if not args.real_aria:
+            check_env_password()
+        print('PASS integration: passwordless default, optional/env auth & CSRF, RPC, download, subscriptions/dedup, Mikan, four AI protocols, backup, logout' + ('; real bundled aria2 verified' if args.real_aria else '; RPC and external services use fixtures'))
     finally:
         cleanup()
 

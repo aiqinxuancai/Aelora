@@ -25,5 +25,5 @@ export const check=(label,name,value=false)=>'<label class="check"><input name="
 export const nodeOptions=(selected)=>state.config.nodes.map(n=>'<option value="'+esc(n.id)+'" '+(n.id===selected?'selected':'')+'>'+esc(n.name)+'</option>').join('');
 export function formData(form){const out=Object.fromEntries(new FormData(form));form.querySelectorAll('input[type=checkbox][name]').forEach(x=>out[x.name]=x.checked);form.querySelectorAll('input[type=number][name]').forEach(x=>out[x.name]=Number(x.value));return out;}
 export function bindForm(id,handler){const form=$(id);form.addEventListener('submit',e=>{e.preventDefault();run(()=>handler(formData(form),form),form.querySelector('[type=submit]'));});}
-export async function refreshConfig(){state.config=await api('/state');$('#node-select').innerHTML=nodeOptions(state.config.selectedNodeId);return state.config;}
+export async function refreshConfig(){state.config=await api('/state');$('#node-select').innerHTML=nodeOptions(state.config.selectedNodeId);const logout=$('#logout');if(logout)logout.hidden=!state.config.auth?.passwordRequired;return state.config;}
 export function reportResults(results){if(!Array.isArray(results))return;const errors=results.filter(x=>x.error);if(errors.length)throw new Error(errors.map(x=>(x.url||x.gid)+': '+x.error).join('\n'));}

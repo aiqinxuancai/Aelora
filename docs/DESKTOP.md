@@ -7,7 +7,7 @@ Windows 和 macOS 在 HTTP 服务监听成功后打开默认浏览器。使用�
 - 开机自动启动：当前用户登录后隐藏控制台运行。Windows 使用当前用户 Run 注册项与隐藏窗口启动器；macOS 使用用户 LaunchAgent，下次登录生效。
 - 创建桌面快捷方式：Windows 创建 `.lnk`，macOS 创建无终端窗口的 `.app` 启动器。启动程序后自动打开浏览器。
 
-初始密码仍保存在数据目录的 `initial-password.txt`。关闭浏览器不会结束服务。移动程序或数据目录后应重新创建快捷方式，并关闭再打开自启。macOS 系统可能要求允许后台项目；Windows 需要启用 Windows Script Host。
+关闭浏览器不会结束服务。移动程序或数据目录后应重新创建快捷方式，并关闭再打开自启。macOS 系统可能要求允许后台项目；Windows 需要启用 Windows Script Host。
 
 Docker 不打开浏览器，也不显示桌面选项，相关 API 同时拒绝操作。其他无桌面部署可设置 `ARIA2FAST_DESKTOP=false`。目前仅 Windows、macOS 支持桌面集成。
 

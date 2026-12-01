@@ -4,6 +4,7 @@ using System.Text;
 using Aria2Fast.Web.Infrastructure;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 
 namespace Aria2Fast.Web.Endpoints;
@@ -11,32 +12,47 @@ namespace Aria2Fast.Web.Endpoints;
 public static class AuthEndpoints
 {
     private static readonly PasswordHasher<string> Hasher = new();
-    public static string Version(string hash) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(hash)));
+    public static string Version(string? hash) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(hash ?? "")));
+    public static bool HasPassword(StateStore store) => !string.IsNullOrEmpty(store.Read().PasswordHash);
+    public static bool ManagedByEnvironment(IConfiguration config) => !string.IsNullOrWhiteSpace(config["ARIA2FAST_PASSWORD"]);
+    public static object Status(StateStore store, IConfiguration config) => new
+    {
+        passwordRequired = HasPassword(store),
+        managedByEnv = ManagedByEnvironment(config)
+    };
+
+    public sealed class AccessRequirement : IAuthorizationRequirement;
+    public sealed class AccessHandler(StateStore store) : AuthorizationHandler<AccessRequirement>
+    {
+        protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, AccessRequirement requirement)
+        {
+            if (!HasPassword(store) || context.User.Identity?.IsAuthenticated == true)
+                context.Succeed(requirement);
+            return Task.CompletedTask;
+        }
+    }
+
     public static void Initialize(StateStore store, IConfiguration config)
     {
         var supplied = config["ARIA2FAST_PASSWORD"];
-        if (!string.IsNullOrWhiteSpace(supplied))
-        {
-            if (supplied.Length < 12) throw new ArgumentException("ARIA2FAST_PASSWORD 至少需要 12 个字符");
-            var old = store.Read().PasswordHash;
-            if (old.Length == 0 || Hasher.VerifyHashedPassword("admin", old, supplied) == PasswordVerificationResult.Failed)
-                store.Update(s => s.PasswordHash = Hasher.HashPassword("admin", supplied));
-            return;
-        }
-        if (store.Read().PasswordHash.Length > 0) return;
-        var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(12)).ToLowerInvariant();
-        var path = Path.Combine(store.DataDirectory, "initial-password.txt");
-        File.WriteAllText(path, password);
-        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        store.Update(s => s.PasswordHash = Hasher.HashPassword("admin", password));
-        Console.WriteLine($"首次登录密码已保存至 {path}，登录后请在设置中修改。");
+        if (string.IsNullOrWhiteSpace(supplied)) return;
+        if (supplied.Length is < 12 or > 1024) throw new ArgumentException("ARIA2FAST_PASSWORD 长度须为 12 至 1024 个字符");
+        var old = store.Read().PasswordHash;
+        if (string.IsNullOrEmpty(old) || Hasher.VerifyHashedPassword("admin", old, supplied) == PasswordVerificationResult.Failed)
+            store.Update(s => s.PasswordHash = Hasher.HashPassword("admin", supplied));
     }
+
     public static void MapAuth(this WebApplication app)
     {
-        app.MapGet("/api/auth", (HttpContext c) => new { authenticated = c.User.Identity?.IsAuthenticated == true });
+        app.MapGet("/api/auth", (HttpContext c, StateStore store) =>
+        {
+            var passwordRequired = HasPassword(store);
+            return new { authenticated = !passwordRequired || c.User.Identity?.IsAuthenticated == true, passwordRequired };
+        });
         app.MapPost("/api/auth/login", async (LoginRequest input, HttpContext c, StateStore store) =>
         {
             var hash = store.Read().PasswordHash;
+            if (string.IsNullOrEmpty(hash)) return Results.Ok(new { ok = true });
             if (string.IsNullOrEmpty(input.Password) || input.Password.Length > 1024 || Hasher.VerifyHashedPassword("admin", hash, input.Password) == PasswordVerificationResult.Failed)
                 return Results.Json(new { error = "密码不正确" }, statusCode: 401);
             var identity = new ClaimsIdentity([new(ClaimTypes.Name, "admin"), new("version", Version(hash))], CookieAuthenticationDefaults.AuthenticationScheme);
@@ -44,17 +60,49 @@ public static class AuthEndpoints
             return Results.Ok(new { ok = true });
         }).RequireRateLimiting("login");
         app.MapPost("/api/auth/logout", async (HttpContext c) => { await c.SignOutAsync(); return Results.Ok(); }).RequireAuthorization();
-        app.MapPost("/api/auth/password", (PasswordRequest input, StateStore store, IConfiguration configuration) =>
+        app.MapPost("/api/auth/password", async (PasswordRequest input, HttpContext c, StateStore store, IConfiguration configuration) =>
         {
-            if (!string.IsNullOrWhiteSpace(configuration["ARIA2FAST_PASSWORD"])) throw new ArgumentException("密码由 ARIA2FAST_PASSWORD 环境变量管理，请修改环境变量后重启");
-            if (Hasher.VerifyHashedPassword("admin", store.Read().PasswordHash, input.CurrentPassword) == PasswordVerificationResult.Failed) return Results.BadRequest(new { error = "当前密码不正确" });
-            if (input.NewPassword.Length is < 12 or > 1024) throw new ArgumentException("新密码长度须为 12 至 1024 个字符");
-            store.Update(s => s.PasswordHash = Hasher.HashPassword("admin", input.NewPassword));
-            var path = Path.Combine(store.DataDirectory, "initial-password.txt");
-            if (File.Exists(path)) File.Delete(path);
+            if (ManagedByEnvironment(configuration)) throw new ArgumentException("密码由 ARIA2FAST_PASSWORD 环境变量管理，请修改环境变量后重启");
+            var hash = store.Read().PasswordHash;
+            if (!string.IsNullOrEmpty(hash) && (string.IsNullOrEmpty(input.CurrentPassword) || input.CurrentPassword.Length > 1024 || Hasher.VerifyHashedPassword("admin", hash, input.CurrentPassword) == PasswordVerificationResult.Failed))
+                return Results.BadRequest(new { error = "当前密码不正确" });
+            if (string.IsNullOrWhiteSpace(input.NewPassword) || input.NewPassword.Length is < 12 or > 1024)
+                throw new ArgumentException("新密码长度须为 12 至 1024 个字符");
+            var nextHash = Hasher.HashPassword("admin", input.NewPassword);
+            store.Update(s =>
+            {
+                if (s.PasswordHash != hash) throw new ArgumentException("密码状态已变更，请重试");
+                s.PasswordHash = nextHash;
+            });
+            DeleteLegacyInitialPassword(store);
+            await c.SignOutAsync();
+            return Results.Ok(new { ok = true });
+        }).RequireAuthorization().RequireRateLimiting("login");
+        app.MapPost("/api/auth/password/clear", async (ClearPasswordRequest input, HttpContext c, StateStore store, IConfiguration configuration) =>
+        {
+            if (ManagedByEnvironment(configuration)) throw new ArgumentException("密码由 ARIA2FAST_PASSWORD 环境变量管理，请移除环境变量后重启");
+            var hash = store.Read().PasswordHash;
+            if (string.IsNullOrEmpty(hash)) return Results.Ok(new { ok = true });
+            if (string.IsNullOrEmpty(input.CurrentPassword) || input.CurrentPassword.Length > 1024 || Hasher.VerifyHashedPassword("admin", hash, input.CurrentPassword) == PasswordVerificationResult.Failed)
+                return Results.BadRequest(new { error = "当前密码不正确" });
+            store.Update(s =>
+            {
+                if (s.PasswordHash != hash) throw new ArgumentException("密码状态已变更，请重试");
+                s.PasswordHash = "";
+            });
+            DeleteLegacyInitialPassword(store);
+            await c.SignOutAsync();
             return Results.Ok(new { ok = true });
         }).RequireAuthorization().RequireRateLimiting("login");
     }
-    public sealed record LoginRequest(string Password);
-    public sealed record PasswordRequest(string CurrentPassword, string NewPassword);
+
+    private static void DeleteLegacyInitialPassword(StateStore store)
+    {
+        var path = Path.Combine(store.DataDirectory, "initial-password.txt");
+        if (File.Exists(path)) File.Delete(path);
+    }
+
+    public sealed record LoginRequest(string? Password);
+    public sealed record PasswordRequest(string? CurrentPassword, string? NewPassword);
+    public sealed record ClearPasswordRequest(string? CurrentPassword);
 }

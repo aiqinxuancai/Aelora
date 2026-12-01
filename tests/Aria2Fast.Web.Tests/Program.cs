@@ -1,5 +1,6 @@
 ﻿using System.Xml;
 using Aria2Fast.Service;
+using Aria2Fast.Web.Endpoints;
 using Aria2Fast.Web.Infrastructure;
 using Aria2Fast.Web.Services;
 using Microsoft.Extensions.Configuration;
@@ -157,6 +158,22 @@ try
     Test("Traversal outside download root rejected", () => Throws<ArgumentException>(() => Validation.LocalFile(temporary, Path.Combine(temporary, "..", "outside"))));
     Test("Local existing file allowed", () => { var path = Path.Combine(temporary, "电影.mkv"); File.WriteAllText(path, "test"); Assert(Validation.LocalFile(temporary, path) == path); });
     Test("Corrupt state fails rather than resets", () => { File.WriteAllText(Path.Combine(temporary, "state.json"), "invalid-json"); Throws<System.Text.Json.JsonException>(() => new StateStore(config)); });
+    Test("Auth defaults to passwordless without initial-password.txt and honors ARIA2FAST_PASSWORD", () =>
+    {
+        var authDir = Path.Combine(temporary, "auth-init");
+        var emptyConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ARIA2FAST_DATA_DIR"] = authDir }).Build();
+        var authStore = new StateStore(emptyConfig);
+        AuthEndpoints.Initialize(authStore, emptyConfig);
+        Assert(!AuthEndpoints.HasPassword(authStore) && !File.Exists(Path.Combine(authDir, "initial-password.txt")));
+        var shortConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ARIA2FAST_DATA_DIR"] = authDir, ["ARIA2FAST_PASSWORD"] = "short" }).Build();
+        Throws<ArgumentException>(() => AuthEndpoints.Initialize(authStore, shortConfig));
+        var envConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ARIA2FAST_DATA_DIR"] = authDir, ["ARIA2FAST_PASSWORD"] = "env-password-2026" }).Build();
+        AuthEndpoints.Initialize(authStore, envConfig);
+        var hash = authStore.Read().PasswordHash;
+        Assert(AuthEndpoints.HasPassword(authStore) && !File.Exists(Path.Combine(authDir, "initial-password.txt")));
+        AuthEndpoints.Initialize(authStore, emptyConfig);
+        Assert(authStore.Read().PasswordHash == hash);
+    });
 }
 finally { Directory.Delete(temporary, true); }
 passed += AnimeSourcesTests.Run();

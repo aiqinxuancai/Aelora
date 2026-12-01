@@ -82,13 +82,19 @@ jobs:
           tags: aria2fast:test
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Verify bundled aria2 and authenticated application
+      - name: Verify bundled aria2 and default / password-protected container
         shell: bash
         run: |
           docker run --rm --entrypoint aria2c aria2fast:test --version
-          docker run -d --name smoke -p 18080:8080 -e ARIA2FAST_PASSWORD=ci-test-password-2026 aria2fast:test
-          trap 'docker logs smoke; docker rm -f smoke' EXIT
+          trap 'docker logs smoke 2>/dev/null || true; docker logs smoke-auth 2>/dev/null || true; docker rm -f smoke smoke-auth 2>/dev/null || true' EXIT
+          docker run -d --name smoke -p 18080:8080 aria2fast:test
           for i in $(seq 1 30); do curl -fsS http://localhost:18080/healthz && break; sleep 2; done
+          docker exec smoke test ! -e /data/initial-password.txt
+          curl -fsS -H 'X-Aria2Fast: 1' -X POST http://localhost:18080/api/nodes/local/test
+          curl -fsS http://localhost:18080/api/tasks
+          docker rm -f smoke
+          docker run -d --name smoke-auth -p 18080:8080 -e ARIA2FAST_PASSWORD=ci-test-password-2026 aria2fast:test
+          for i in $(seq 1 30); do curl -fsS http://localhost:18080/healthz && break; sleep 2; done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:18080/api/tasks)" = "401"
           curl -fsS -c /tmp/cookies -H 'X-Aria2Fast: 1' -H 'Content-Type: application/json' -d '{"password":"ci-test-password-2026"}' http://localhost:18080/api/auth/login
-          curl -fsS -b /tmp/cookies -H 'X-Aria2Fast: 1' -X POST http://localhost:18080/api/nodes/local/test
           curl -fsS -b /tmp/cookies http://localhost:18080/api/tasks

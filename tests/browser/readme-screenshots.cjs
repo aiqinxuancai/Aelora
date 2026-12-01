@@ -261,8 +261,10 @@ async function open(browser, info, options, scheme) {
   const page = await context.newPage();
   await mock(page);
   await page.goto(info.base);
-  await page.locator('#login-form input').fill(info.password);
-  await page.locator('#login-form button').click();
+  if (info.password) {
+    await page.locator('#login-form input').fill(info.password);
+    await page.locator('#login-form button').click();
+  }
   await page.locator('.task-name').first().waitFor();
   await page.addStyleTag({ content: 'html{scrollbar-width:none}::-webkit-scrollbar{display:none}*{caret-color:transparent}' });
   return page;

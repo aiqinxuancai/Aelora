@@ -81,7 +81,7 @@ services:
       - "16888:16888/udp"   # DHT
     environment:
       TZ: Asia/Shanghai
-      ARIA2FAST_PASSWORD: change-me-please   # 改成你自己的登录密码，至少 12 位
+      # ARIA2FAST_PASSWORD: change-me-please  # 可选：启用登录密码（至少 12 位），也可以启动后在设置中心设置
     volumes:
       - app-data:/data
       - downloads:/downloads
@@ -97,7 +97,7 @@ volumes:
 docker compose up -d
 ```
 
-浏览器打开 `http://服务器IP:8080` 即可登录。如果不设置 `ARIA2FAST_PASSWORD`，程序会生成随机密码，用 `docker compose exec aria2fast cat /data/initial-password.txt` 查看。
+浏览器打开 `http://服务器IP:8080` 即可使用。默认无需密码，如需保护访问，可在「设置中心」设置访问密码，或在环境变量中填写 `ARIA2FAST_PASSWORD`（至少 12 位）。
 
 想把文件直接下载到宿主机目录、指定镜像版本或从源码构建，请看 [部署与配置](docs/DEPLOYMENT.md)。
 
@@ -107,7 +107,7 @@ docker compose up -d
 
 1. 在 [Releases](https://github.com/aiqinxuancai/Aria2Fast.Web/releases) 下载对应平台的压缩包，解压到任意可写目录。
 2. Windows 双击 `Start.cmd`；macOS 双击 `Start.command`。
-3. 浏览器会自动打开。首次登录的随机密码保存在程序目录的 `data/initial-password.txt`，终端窗口会显示它的位置。
+3. 浏览器会自动打开，默认无需密码即可直接使用；如需登录保护，可在「设置中心」设置访问密码。
 
 在设置中可以开启开机自启、创建桌面快捷方式。macOS 版本暂未签名，首次运行可能需要在「系统设置 → 隐私与安全性」中允许。
 
@@ -117,7 +117,7 @@ docker compose up -d
 
 ## 使用指南
 
-1. **修改密码**：登录后在「设置中心」修改初始密码。
+1. **设置密码（可选）**：默认无需密码；如需限制访问（尤其是公网访问），可在「设置中心」设置访问密码。
 2. **添加下载**：点右上角「新建任务」，粘贴链接或磁力链接，也可以上传种子文件。
 3. **订阅番剧**：在「发现番剧」中打开作品，选择字幕组点「订阅」；也可以在「我的订阅」添加任意 RSS 地址。
 4. **观看**：下载完成的视频出现在「媒体库」，点开作品即可播放。浏览器放不了的格式（常见于 HEVC / MKV）可以安装 ffmpeg 让服务器转码，或用「外部播放器」打开，详见 [媒体库](docs/MEDIA-LIBRARY.md)。
@@ -129,7 +129,7 @@ docker compose up -d
 <details>
 <summary><b>忘记密码怎么办？</b></summary>
 
-设置环境变量 `ARIA2FAST_PASSWORD`（至少 12 位）后重启程序，即可用新密码登录。设置后密码由环境变量管理。
+设置环境变量 `ARIA2FAST_PASSWORD`（至少 12 位）后重启程序，即可用新密码登录。设置后密码由环境变量管理；如需恢复免密访问，可先移除该环境变量并重启，再用该密码登录后在「设置中心」取消访问密码。
 
 </details>
 
@@ -150,7 +150,7 @@ docker compose up -d
 <details>
 <summary><b>可以从外网访问吗？</b></summary>
 
-可以，但请通过 HTTPS 反向代理访问，并且不要对外暴露 Aria2 RPC 端口。详见 [公网访问与安全](docs/DEPLOYMENT.md#公网访问与安全)。
+可以，但请先在「设置中心」或通过 `ARIA2FAST_PASSWORD` 设置访问密码，通过 HTTPS 反向代理访问，并且不要对外暴露 Aria2 RPC 端口。详见 [公网访问与安全](docs/DEPLOYMENT.md#公网访问与安全)。
 
 </details>
 

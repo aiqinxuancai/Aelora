@@ -4,6 +4,7 @@ using Aria2Fast.Web.Endpoints;
 using Aria2Fast.Web.Infrastructure;
 using Aria2Fast.Web.Services;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -67,11 +68,12 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     o.Events.OnValidatePrincipal = c =>
     {
         var hash = c.HttpContext.RequestServices.GetRequiredService<StateStore>().Read().PasswordHash;
-        if (c.Principal?.FindFirst("version")?.Value != AuthEndpoints.Version(hash)) c.RejectPrincipal();
+        if (string.IsNullOrEmpty(hash) || c.Principal?.FindFirst("version")?.Value != AuthEndpoints.Version(hash)) c.RejectPrincipal();
         return Task.CompletedTask;
     };
 });
-builder.Services.AddAuthorization();
+builder.Services.AddSingleton<IAuthorizationHandler, AuthEndpoints.AccessHandler>();
+builder.Services.AddAuthorization(o => o.DefaultPolicy = new AuthorizationPolicyBuilder().AddRequirements(new AuthEndpoints.AccessRequirement()).Build());
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = 429;

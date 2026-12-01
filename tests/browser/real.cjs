@@ -23,9 +23,13 @@ const root = path.resolve(__dirname, '../..');
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(info.base);
-    await page.locator('#login-form input').fill(info.password);
-    await page.locator('#login-form button').click();
+    if (info.password) {
+      await page.locator('#login-form input').fill(info.password);
+      await page.locator('#login-form button').click();
+    }
     await page.waitForFunction(() => document.querySelector('#connection-label')?.textContent === '节点已连接');
+    assert.equal(await page.locator('#login').isHidden(), true);
+    if (!info.password) assert.equal(await page.locator('#logout').isHidden(), true);
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
     await page.locator('#quick-add').click();
     await page.locator('#add-form textarea').fill(info.fixture + '/file-mobile-real.bin');

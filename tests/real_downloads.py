@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from urllib import request, error
 
-from integration import start_app, PASSWORD, PAYLOAD
+from integration import start_app, PAYLOAD
 
 
 def bencode(value):
@@ -25,8 +25,6 @@ def main():
     passed = []
     client = request.build_opener(request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
     try:
-        client.open(request.Request(base + '/api/auth/login', data=json.dumps({'password': PASSWORD}).encode(), headers={'Content-Type': 'application/json', 'X-Aria2Fast': '1'})).close()
-
         def upload(filename, content):
             boundary = 'Aria2FastTestBoundary'
             body = (f'--{boundary}\r\nContent-Disposition: form-data; name="nodeId"\r\n\r\nlocal\r\n'
