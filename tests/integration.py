@@ -152,6 +152,16 @@ class Fixtures(BaseHTTPRequestHandler):
         if self.path == '/feed-torrent':
             item = f'<item><title>BT episode</title><enclosure url="/torrents/download?id=1" length="{len(TORRENT)}" type="application/x-bittorrent"/></item>'
             return self.reply(f'<rss><channel><title>BT fixture</title>{item}</channel></rss>'.encode(), 'application/xml')
+        if self.path == '/feed-mixed':
+            titles = [
+                '[樱都字幕组] 飙马野郎 JOJO的奇妙冒险 / Steel Ball Run： JoJo no Kimyou na Bouken [11][1080P][简繁内封]',
+                '[樱都字幕组] 飙马野郎 JOJO的奇妙冒险 / Steel Ball Run： JoJo no Kimyou na Bouken [11][1080P][繁体内嵌]',
+                '[樱都字幕组] 飙马野郎 JOJO的奇妙冒险 / Steel Ball Run： JoJo no Kimyou na Bouken [11][1080P][简体内嵌]',
+                '[樱都字幕组] 飙马野郎 JOJO的奇妙冒险 / Steel Ball Run： JoJo no Kimyou na Bouken [10][1080P][简繁内封]',
+                '[樱都字幕组] 飙马野郎 JOJO的奇妙冒险 / Steel Ball Run： JoJo no Kimyou na Bouken [10][1080P][简体内嵌]',
+            ]
+            items = ''.join(f'<item><guid>mixed-{i}</guid><title>{t}</title><enclosure url="{base}/file-mixed-{i}.bin" length="{len(PAYLOAD)}" /></item>' for i, t in enumerate(titles, 1))
+            return self.reply(f'<rss><channel><title>Mikan Project - 飙马野郎 JOJO的奇妙冒险 第一赛段</title>{items}</channel></rss>'.encode(), 'application/xml')
         if self.path.startswith('/RSS/subscription-dedup?'):
             kind = parse.parse_qs(parse.urlsplit(self.path).query)['kind'][0]
             attachments = {

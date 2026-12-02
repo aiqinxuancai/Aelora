@@ -1,5 +1,6 @@
 """Test the signed macOS distribution in an isolated data directory."""
 import argparse
+import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -38,8 +39,28 @@ def api(base, endpoint, body=None, *, method=None):
     payload = json.dumps(body).encode() if body is not None else None
     request = Request(base + '/api' + endpoint, data=payload, method=method,
                       headers={'Content-Type': 'application/json', 'X-Aria2Fast': '1'})
-    with CLIENT.open(request, timeout=5) as response:
+    with CLIENT.open(request, timeout=15) as response:
         return json.load(response)
+
+
+def first_page(base, attempts):
+    """The first request JITs the whole pipeline of a cold, non-ReadyToRun build; slow runners need more than one try."""
+    try:
+        with CLIENT.open(base + '/', timeout=10) as page:
+            return page.read()
+    except (OSError, http.client.HTTPException) as error:
+        attempts.append(f'{time.strftime("%H:%M:%S")} {type(error).__name__}: {error}')
+        return None
+
+
+def diagnose(port, attempts):
+    """Shows who holds the web port and what the servers are doing, so an unanswered request explains itself."""
+    print('Page request attempts:', *(attempts or ['(none)']), sep='\n', file=sys.stderr)
+    for command in (['/usr/sbin/lsof', '-nP', f'-iTCP:{port}'], ['/bin/ps', '-axo', 'pid,ppid,stat,%cpu,etime,command']):
+        lines = subprocess.run(command, capture_output=True, text=True).stdout.splitlines()
+        if command[0] == '/bin/ps':
+            lines = lines[:1] + [line for line in lines[1:] if any(name in line for name in ('Aria2Fast', 'aria2c', 'Safari'))]
+        print('$ ' + ' '.join(command), *lines, sep='\n', file=sys.stderr)
 
 
 def instance(data):
@@ -130,6 +151,7 @@ def verify_runtime(app, root):
     aqua = run('/bin/launchctl', 'managername', capture_output=True, text=True).stdout.strip() == 'Aqua'
     launcher = [str(executable), '--urls', url]
     logs = [data / 'desktop.log', data / 'desktop-error.log', root / 'ls-start.log', root / 'ls-reopen.log']
+    attempts = []
 
     try:
         first = subprocess.Popen(launcher, cwd=root, env=env,
@@ -147,8 +169,8 @@ def verify_runtime(app, root):
         assert base == url and current['processId'] != first.pid, current
         assert current['openedBrowser'] is True, current
         eventually(lambda: live_processes(executable) == [current['processId']], 'Expected exactly one server')
-        with CLIENT.open(base + '/', timeout=5) as page:
-            assert b'Aria2Fast' in page.read()
+        page = eventually(lambda: first_page(base, attempts), 'The server did not answer its first page request', timeout=60)
+        assert b'Aria2Fast' in page
         with CLIENT.open(base + '/js/desktop-settings.js', timeout=5) as script:
             assert b'desktopSettings' in script.read()
         state = api(base, '/state')
@@ -249,6 +271,7 @@ def verify_runtime(app, root):
         for log in logs:
             if log.exists():
                 print(f'{log.name}\n{content(log)[-6000:]}', file=sys.stderr)
+        diagnose(url.rsplit(':', 1)[1], attempts)
         raise
     finally:
         for binary in (executable, aria2):

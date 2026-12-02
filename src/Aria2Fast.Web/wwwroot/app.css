@@ -208,3 +208,40 @@ a.button{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--l
 .update-versions{grid-template-columns:1fr}
 }
 .update-panel .callout{margin:0}
+
+/* Subscription match preview: compact dialog, inline status badge, collapsed ignored group */
+.file-row .badge{flex:none}
+#feed-preview[open]{display:flex;flex-direction:column;overflow:hidden}
+#feed-preview .dialog-header{flex:none;position:static;padding:14px 20px}
+#feed-preview .dialog-header h2{font-size:17px}
+#feed-preview .preview-body{flex:1;min-height:0;display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain;padding:12px 20px 14px}
+#feed-preview .preview-summary{flex:none;margin:0 0 8px;line-height:1.45}
+#feed-preview .preview-body .file-list{flex:1 1 auto;min-height:0;max-height:none}
+#feed-preview .preview-list{border-top:1px solid var(--line)}
+#feed-preview .preview-empty{margin:0;padding:8px 0;font-size:12px;line-height:1.45}
+#feed-preview .file-row.preview-row{display:block;padding:6px 4px 6px 0;line-height:1.45}
+#feed-preview .file-row.preview-row:last-child{border-bottom:0}
+#feed-preview .preview-row .badge{display:inline-flex;align-items:center;vertical-align:1px;margin-right:6px;padding:1px 6px;border-radius:5px;font-size:10px;line-height:1.4;font-weight:600}
+#feed-preview .preview-row .preview-title{display:inline;font-size:12px;line-height:1.45}
+#feed-preview .preview-row.ignored .preview-title{color:var(--muted)}
+#feed-preview .preview-ignored{border-top:1px dashed var(--line)}
+#feed-preview .preview-ignored>summary{display:flex;align-items:center;gap:6px;padding:8px 2px;cursor:pointer;list-style:none;font-size:12px;line-height:1.4;color:var(--muted);user-select:none}
+#feed-preview .preview-ignored>summary::-webkit-details-marker{display:none}
+#feed-preview .preview-ignored>summary::before{content:'▸';width:12px;text-align:center;font-size:12px;line-height:1;flex:none}
+#feed-preview .preview-ignored[open]>summary::before{content:'▾'}
+#feed-preview .preview-ignored>summary:hover{color:var(--text)}
+#feed-preview .preview-ignored>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:6px}
+#feed-preview .preview-ignored-list{border-top:1px solid var(--line)}
+#feed-preview .form-actions{flex:none;margin-top:12px}
+@media(max-width:760px){
+#feed-preview .dialog-header{padding:11px 14px}
+#feed-preview .dialog-header h2{font-size:16px}
+#feed-preview .dialog-header .icon-button{width:32px;height:32px}
+#feed-preview .preview-body{padding:10px 14px 12px}
+#feed-preview .preview-summary{margin-bottom:6px;font-size:11px;line-height:1.4}
+#feed-preview .file-row.preview-row{padding:4px 4px 4px 0;line-height:1.4}
+#feed-preview .preview-row .preview-title{font-size:12px;line-height:1.4}
+#feed-preview .preview-ignored>summary{padding:7px 2px}
+#feed-preview .form-actions{margin-top:10px}
+#feed-preview .form-actions button{padding:8px 13px;font-size:13px}
+}

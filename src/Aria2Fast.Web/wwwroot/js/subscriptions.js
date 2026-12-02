@@ -222,8 +222,45 @@ export function editSubscription(source={}){
   async function preview(data,confirmSave=false){
     const form=$('#sub-form');
     const result=await api('/subscriptions/preview','POST',data);
-    if(!form.isConnected)return false;
-    return previewDialog('订阅匹配预览','<p class="hint">'+esc(result.title)+' · '+result.items.filter(x=>x.matches).length+' / '+result.items.length+' 条匹配</p><div class="file-list">'+(result.items.length?result.items.map(x=>'<div class="file-row"><span class="badge '+(x.matches?'':'paused')+'">'+(x.matches?'匹配':'忽略')+'</span><span>'+esc(x.item.title)+'</span></div>').join(''):empty('暂无资源','此订阅源还没有发布内容。'))+'</div>',confirmSave?'确认保存订阅':'');
+    if(!form.isConnected||!$('#modal').open)return false;
+    const matched=result.items.filter(x=>x.matches);
+    const ignored=result.items.filter(x=>!x.matches);
+    const row=x=>'<div class="file-row preview-row'+(x.matches?'':' ignored')+'"><span class="badge '+(x.matches?'':'paused')+'">'+(x.matches?'匹配':'忽略')+'</span><span class="preview-title">'+esc(x.item.title)+'</span></div>';
+    const content=result.items.length
+      ?(matched.length?'<div class="preview-matched">'+matched.map(row).join('')+'</div>':'<p class="hint preview-empty">当前筛选没有匹配到资源</p>')
+        +(ignored.length?'<details class="preview-ignored"'+(matched.length?'':' open')+'><summary><span>已忽略（'+ignored.length+' 条）</span></summary><div class="preview-ignored-list">'+ignored.map(row).join('')+'</div></details>':'')
+      :empty('暂无资源','此订阅源还没有发布内容。');
+    let directory='';
+    const missingName=confirmSave&&!data.namePath?.trim();
+    const suggested=missingName&&result.suggestedNamePath;
+    if(confirmSave){
+      directory='<section class="subscription-save-directory" aria-label="保存目录确认">'+(missingName
+        ?'<p><strong>作品目录名未填写</strong></p><p class="hint">RSS 名称：'+esc(result.title)+'</p>'+(suggested
+          ?'<label class="check"><input type="checkbox" data-use-feed-name checked><span>使用「<strong>'+esc(suggested)+'</strong>」作为作品目录名</span></label><p class="hint">取消勾选将保持作品目录名留空。</p>'
+          :'<p class="hint">未能从 RSS 名称生成有效的目录名。确认后将保持留空，也可以返回手动填写。</p>')
+        :'<p><strong>确认下载目录</strong></p>')+
+        '<p class="hint">最终下载路径'+(data.autoDir?'（AI 作品名将在下载时确定）':'')+'</p><output data-save-directory aria-live="polite">'+esc(suggested?result.directory.suggested:result.directory.current)+'</output></section>';
+    }
+    const confirmation=previewDialog('订阅匹配预览',directory+'<p class="hint preview-summary">'+esc(result.title)+' · '+matched.length+' / '+result.items.length+' 条匹配</p><div class="file-list preview-list">'+content+'</div>',confirmSave?'确认保存订阅':'');
+    const choice=$('#feed-preview [data-use-feed-name]');
+    let useSuggested=!!choice;
+    if(choice)choice.onchange=()=>{
+      useSuggested=choice.checked;
+      $('#feed-preview [data-save-directory]').textContent=useSuggested?result.directory.suggested:result.directory.current;
+    };
+    if(!await confirmation||!form.isConnected||!$('#modal').open)return false;
+    if(confirmSave){
+      if(useSuggested){
+        data.namePath=result.suggestedNamePath;
+        form.elements.namePath.value=data.namePath;
+        form.elements.namePath.dispatchEvent(new Event('input',{bubbles:true}));
+      }
+      if(!data.name?.trim()){
+        data.name=result.suggestedName;
+        form.elements.name.value=data.name;
+      }
+    }
+    return true;
   }
   $('#preview-sub').onclick=e=>run(async()=>{
     const form=$('#sub-form');
