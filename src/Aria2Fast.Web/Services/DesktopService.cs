@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using System.Xml;
 using System.Xml.Linq;
 using Microsoft.Win32;
 using Aria2Fast.Web.Infrastructure;
@@ -90,7 +91,28 @@ public sealed class DesktopService(IConfiguration config, StateStore store, Desk
             using var key = Registry.CurrentUser.OpenSubKey(RunKey);
             return key?.GetValue("Aria2Fast.Web") is string value && !string.IsNullOrWhiteSpace(value);
         }
-        return File.Exists(Agent);
+        if (!File.Exists(Agent)) return false;
+        // A login item whose program was moved, deleted or ejected with its disk image no longer starts anything.
+        try { return LaunchAgentProgram(File.ReadAllText(Agent)) is not { } program || File.Exists(program); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
+    }
+
+    /// <summary>The program a LaunchAgent starts, or null when the file is not a plist this app can read.</summary>
+    public static string? LaunchAgentProgram(string xml)
+    {
+        try { return XDocument.Parse(xml).Descendants("array").FirstOrDefault()?.Elements("string").FirstOrDefault()?.Value; }
+        catch (XmlException) { return null; }
+    }
+
+    /// <summary>
+    /// An app opened straight from a mounted disk image, or translocated by Gatekeeper because it was never moved,
+    /// runs from a read-only path that is gone after ejecting or restarting.
+    /// </summary>
+    public static bool IsTransientMacLocation(string executable, Func<string, bool> isReadOnlyVolume)
+    {
+        if (executable.Contains("/AppTranslocation/", StringComparison.Ordinal)) return true;
+        var slash = executable.LastIndexOf('/');
+        return isReadOnlyVolume(slash > 0 ? executable[..slash] : executable);
     }
 
     public static (string TargetPath, string Arguments) WindowsLaunchTarget(string processPath, string baseDirectory, string? configuredUrls, string? customDataDirectory, bool autoStart)
@@ -150,8 +172,11 @@ public sealed class DesktopService(IConfiguration config, StateStore store, Desk
         }
         else if (enabled)
         {
+            var arguments = MacLaunchArguments(autoStart: true);
+            if (IsTransientMacLocation(arguments[0], MacShell.IsOnReadOnlyVolume))
+                throw new ArgumentException("Aria2Fast Web 正从磁盘映像或临时位置运行，下次登录时将找不到它。请先将应用拖到「应用程序」文件夹，从那里打开后再开启自启。");
             Directory.CreateDirectory(Path.GetDirectoryName(Agent)!);
-            File.WriteAllText(Agent, LaunchAgent(MacLaunchArguments(autoStart: true), AppContext.BaseDirectory, store.DataDirectory));
+            File.WriteAllText(Agent, LaunchAgent(arguments, AppContext.BaseDirectory, store.DataDirectory));
         }
         else if (File.Exists(Agent)) File.Delete(Agent);
     }
@@ -162,7 +187,7 @@ public sealed class DesktopService(IConfiguration config, StateStore store, Desk
             new XElement("key", "ProgramArguments"), new XElement("array", arguments.Select(x => new XElement("string", x))),
             new XElement("key", "WorkingDirectory"), new XElement("string", directory),
             new XElement("key", "RunAtLoad"), new XElement("true"),
-            new XElement("key", "StandardOutPath"), new XElement("string", Path.Combine(data, "desktop.log")),
+            new XElement("key", "StandardOutPath"), new XElement("string", DesktopLog.PathIn(data)),
             new XElement("key", "StandardErrorPath"), new XElement("string", Path.Combine(data, "desktop-error.log")))).ToString();
 
     public Task<string> CreateShortcut(CancellationToken ct)

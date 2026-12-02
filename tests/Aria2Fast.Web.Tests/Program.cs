@@ -100,6 +100,32 @@ Test("macOS startup preserves arguments as XML data and runs without Terminal", 
     Assert(xml.Descendants("true").Any());
     Assert(!xml.ToString().Contains("Terminal"));
 });
+Test("macOS autostart reads its target and refuses disk image or translocated paths", () =>
+{
+    var agent = DesktopService.LaunchAgent(["/Applications/Aria2Fast Web.app/Contents/MacOS/Aria2Fast.Web", "--server", "--autostart"], "/", "/data");
+    Assert(DesktopService.LaunchAgentProgram(agent) == "/Applications/Aria2Fast Web.app/Contents/MacOS/Aria2Fast.Web");
+    Assert(DesktopService.LaunchAgentProgram("") is null && DesktopService.LaunchAgentProgram("<plist><dict/></plist>") is null);
+    var installed = "/Applications/Aria2Fast Web.app/Contents/MacOS/Aria2Fast.Web";
+    Assert(!DesktopService.IsTransientMacLocation(installed, _ => false));
+    Assert(DesktopService.IsTransientMacLocation("/Volumes/Aria2Fast Web/Aria2Fast Web.app/Contents/MacOS/Aria2Fast.Web",
+        directory => directory == "/Volumes/Aria2Fast Web/Aria2Fast Web.app/Contents/MacOS"));
+    Assert(DesktopService.IsTransientMacLocation("/private/var/folders/x/AppTranslocation/1234/d/Aria2Fast Web.app/Contents/MacOS/Aria2Fast.Web", _ => false));
+});
+Test("Desktop log rotates once it outgrows the limit and keeps one previous copy", () =>
+{
+    var folder = Directory.CreateTempSubdirectory("aria2fast-log-");
+    try
+    {
+        var log = DesktopLog.PathIn(folder.FullName);
+        Assert(!DesktopLog.Rotate(log, maxBytes: 4));
+        File.WriteAllText(log, "1234");
+        Assert(!DesktopLog.Rotate(log, maxBytes: 4) && File.Exists(log));
+        File.WriteAllText(log + ".1", "old");
+        File.WriteAllText(log, "12345");
+        Assert(DesktopLog.Rotate(log, maxBytes: 4) && !File.Exists(log) && File.ReadAllText(log + ".1") == "12345");
+    }
+    finally { folder.Delete(recursive: true); }
+});
 Test("Windows launcher runs executable directly without VBS or cmd and quotes drive roots", () =>
 {
     Assert(WindowsShell.QuoteArgument(@"D:\") == @"D:\");

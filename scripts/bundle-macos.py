@@ -68,7 +68,7 @@ def bundle(original):
 
 binary = bundle(source)
 manifest_files = []
-for target in copied.values():
+for original, target in copied.items():
     subprocess.run(['codesign', '--force', '--sign', '-', str(target)], check=True)
     subprocess.run(['codesign', '--verify', '--strict', str(target)], check=True)
     dependencies = command('otool', '-L', str(target))
@@ -76,7 +76,8 @@ for target in copied.values():
         raise RuntimeError(f'Non-relocatable library: {target}')
     minimum = minimum_macos(target)
     print(f'{target.name}: macOS deployment target {minimum}', flush=True)
-    manifest_files.append({'name': target.name, 'minimum_macos': minimum})
+    # The Homebrew source path is the dependency provenance THIRD-PARTY-NOTICES.md points to.
+    manifest_files.append({'name': target.name, 'source': str(original), 'minimum_macos': minimum})
 subprocess.run([str(binary), '--version'], check=True, cwd='/tmp')
 
 license_dir = destination / 'licenses'

@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/bundle-macos.py'
+APP_SCRIPT = SCRIPT.with_name('bundle-macos-app.py')
 sys.path.insert(0, str(SCRIPT.parent))
 
 from macos_macho import minimum_macos
@@ -87,6 +88,8 @@ class BundleTests(unittest.TestCase):
             self.assertEqual(manifest['minimum_macos'], '15.2')
             self.assertEqual({item['name'] for item in manifest['files']}, {source.name, crypto.name, ssh.name})
             self.assertEqual({item['minimum_macos'] for item in manifest['files']}, {'15.2'})
+            self.assertEqual({item['source'] for item in manifest['files']},
+                             {str(path.resolve()) for path in (source, crypto, ssh)})
 
     def test_edit_before_resign_and_verify(self):
         self.exercise()
@@ -104,6 +107,17 @@ class BundleTests(unittest.TestCase):
         with patch('subprocess.check_output', return_value='cmd LC_RPATH\n'):
             with self.assertRaisesRegex(RuntimeError, 'Missing macOS deployment target'):
                 minimum_macos(Path('invalid'))
+
+
+    def test_bundle_version_accepts_every_release_tag(self):
+        bundle_version = runpy.run_path(str(APP_SCRIPT))['bundle_version']
+        cases = {
+            'v1.2.3': '1.2.3', '1.2.3-beta.1+build.5': '1.2.3', 'v1.2': '1.2.0', 'v7': '7.0.0',
+            'v2026.12.02': '2026.12.2', 'nightly': '0.0.0', 'release-1.2.3': '0.0.0',
+        }
+        for tag, expected in cases.items():
+            with self.subTest(tag=tag):
+                self.assertEqual(bundle_version(tag), expected)
 
 
 if __name__ == '__main__':

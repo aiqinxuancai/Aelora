@@ -40,6 +40,8 @@ public sealed class DesktopMenuService(DesktopService desktop, LocalAriaService 
 
     internal void Execute(DesktopMenuCommand command, string? url, Func<string, bool> copy, Action<string, string, bool> feedback)
     {
+        // The menu stays visible while the host shuts down; its services may already be stopping or disposed.
+        if (lifetime.ApplicationStopping.IsCancellationRequested) return;
         try
         {
             switch (command)
@@ -76,7 +78,7 @@ public sealed class DesktopMenuService(DesktopService desktop, LocalAriaService 
                 case DesktopMenuCommand.RestartAria:
                     RunInBackground(async () =>
                     {
-                        await local.Restart(OperatingSystem.IsMacOS() ? lifetime.ApplicationStopping : CancellationToken.None);
+                        await local.Restart(lifetime.ApplicationStopping);
                         var error = local.Error;
                         feedback(AppName, error ?? "本地 Aria2 已重启", error is not null);
                     }, "托盘重启本地 Aria2 失败", "重启 Aria2 失败", feedback);
@@ -109,7 +111,7 @@ public sealed class DesktopMenuService(DesktopService desktop, LocalAriaService 
         _ = Task.Run(async () =>
         {
             try { await action(); }
-            catch (OperationCanceledException) when (OperatingSystem.IsMacOS() && lifetime.ApplicationStopping.IsCancellationRequested) { }
+            catch (Exception ex) when ((ex is OperationCanceledException or ObjectDisposedException) && lifetime.ApplicationStopping.IsCancellationRequested) { }
             catch (Exception ex)
             {
                 logger.LogWarning(ex, "{Message}", logMessage);

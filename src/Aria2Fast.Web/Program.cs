@@ -74,6 +74,10 @@ try
     }
 
     using var heldLock = instanceLock;
+    // launchd opens a login item's StandardOutPath itself. This process now owns the data directory, so it can rotate
+    // that log before anything writes to the console.
+    if (mac && desktopMode && autoStart && server && !DesktopDialogs.HasTerminal)
+        DesktopLog.RotateInheritedOutput(DesktopLog.PathIn(dataDirectory));
     if (mac && desktopMode)
     {
         return MacTrayService.Run(async (tray, ct) =>
@@ -103,8 +107,9 @@ static bool IsMacLaunchArgument(string arg) =>
     arg.Equals(MacDesktopLauncher.ChildArgument, StringComparison.OrdinalIgnoreCase) ||
     arg.StartsWith("-psn_", StringComparison.Ordinal);
 
+// A detached server leaves startup errors to the launcher waiting for it, unless that launcher has stopped waiting.
 static bool ShowStartupDialogs(bool desktopMode, bool detached) =>
-    desktopMode && !detached && (OperatingSystem.IsWindows() || !DesktopDialogs.HasTerminal);
+    desktopMode && (!detached || MacShell.LauncherExited()) && (OperatingSystem.IsWindows() || !DesktopDialogs.HasTerminal);
 
 static async Task<int> RunWebHostAsync(WebApplicationBuilder firstBuilder, WebApplicationOptions hostOptions,
     AppPaths paths, DesktopLaunchContext launchContext, InstanceLock heldLock, MacTrayService? macTray, CancellationToken ct)

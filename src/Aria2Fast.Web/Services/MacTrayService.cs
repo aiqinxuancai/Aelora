@@ -180,10 +180,13 @@ public sealed class MacTrayService
         return GetBoolean(pasteboard, "setString:forType:", String(text), String("public.utf8-plain-text"));
     }
 
-    private static void ShowFeedback(string title, string message, bool warning)
-    {
-        if (warning) _ = Task.Run(() => DesktopDialogs.ShowError(title, message));
-    }
+    private static void ShowFeedback(string title, string message, bool warning) =>
+        // osascript blocks until the dialog closes, so keep it off the AppKit thread.
+        _ = Task.Run(() =>
+        {
+            if (warning) DesktopDialogs.ShowError(title, message);
+            else MacShell.ShowNotification(title, message);
+        });
 
     private void RequestTermination()
     {

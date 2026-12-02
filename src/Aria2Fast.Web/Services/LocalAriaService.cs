@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Security.Cryptography;
 using Aria2Fast.Web.Infrastructure;
 
@@ -19,7 +19,10 @@ public sealed class LocalAriaService(StateStore store, ILogger<LocalAriaService>
         await gate.WaitAsync(ct);
         try
         {
-            await StopCore(ct);
+            // Saving the running session must not be cut short by the caller: a quit or a closed request that
+            // arrives mid-restart would otherwise kill aria2 before it saves. StopCore bounds the wait itself.
+            await StopCore(CancellationToken.None);
+            ct.ThrowIfCancellationRequested();
             AppliedStartupOptions = null;
             var state = store.Read();
             var settings = state.Settings;
@@ -121,13 +124,7 @@ public sealed class LocalAriaService(StateStore store, ILogger<LocalAriaService>
 
     public async Task StopAsync(CancellationToken ct)
     {
-        if (!OperatingSystem.IsMacOS())
-        {
-            await StopCore(ct);
-            return;
-        }
-
-        // A menu-bar restart and logout can arrive in the same AppKit session.
+        // A tray or menu-bar restart can still be running when the host shuts down; let it finish first.
         await gate.WaitAsync(ct);
         try { await StopCore(ct); }
         finally { gate.Release(); }
@@ -146,10 +143,12 @@ public sealed class LocalAriaService(StateStore store, ILogger<LocalAriaService>
             catch (Exception ex) { logger.LogDebug(ex, "关闭 aria2 前记录订阅文件失败"); }
             try
             {
+                using var graceful = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                graceful.CancelAfter(TimeSpan.FromSeconds(15));
                 var rpc = new AriaRpc(store, new HttpGateway(store));
-                await rpc.Call("saveSession", nodeId: "local", ct: ct);
-                await rpc.Call("shutdown", nodeId: "local", ct: ct);
-                if (process != null) await process.WaitForExitAsync(ct).WaitAsync(TimeSpan.FromSeconds(5), ct);
+                await rpc.Call("saveSession", nodeId: "local", ct: graceful.Token);
+                await rpc.Call("shutdown", nodeId: "local", ct: graceful.Token);
+                if (process != null) await process.WaitForExitAsync(graceful.Token).WaitAsync(TimeSpan.FromSeconds(5), graceful.Token);
             }
             catch (Exception ex) { logger.LogDebug(ex, "aria2 shutdown"); }
         }

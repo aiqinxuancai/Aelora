@@ -1,5 +1,11 @@
 # 实际测试记录
 
+## 2026-12-02 macOS 审查修复
+
+- 修复：启动器等待超时后不再结束仍在启动的后台服务；DMG / 临时迁移路径下拒绝开启自启，登录项目标缺失时显示为未开启；菜单栏或托盘「重启 Aria2」与退出并发时先完成会话保存（各平台统一加锁）；退出过程中忽略菜单操作；启动器打开已有实例失败时不再报启动失败，刚启动 2 秒内不重复打开浏览器；`desktop.log` 超过 10 MB 时轮转（含登录项启动）；菜单栏成功操作显示系统通知；非 `x.y.z` 的 tag 不再导致整个 Release 失败；公证时先给应用附加公证票据再打包 DMG；`bundle-manifest.json` 恢复记录依赖来源路径。
+- Windows 上通过：Release 构建无警告，121 项 .NET 测试（新增自启目标解析、临时位置判断、日志轮转），4 项打包单测（新增 tag 版本解析、manifest 来源），`python tests/integration.py`，`python tests/desktop_startup.py`。
+- 未运行：本轮修改后的 `tests/macos_app.py`、macOS 上的启动器超时与子进程自行报错路径、登录项日志轮转（`dup2` 切换标准输出）、系统通知显示，以及带凭据的应用 + DMG 两次公证流程，需要在 Mac 和 Release CI 上验证。
+
 ## 2026-12-02 macOS DMG 与桌面启动
 
 - Apple Silicon macOS 27.2 上构建 ad-hoc 签名的 arm64 DMG。该机的 Homebrew aria2 及依赖的 Mach-O 下限为 macOS 27.0，CI 会按架构重新测量。

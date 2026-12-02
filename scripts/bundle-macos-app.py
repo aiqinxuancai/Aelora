@@ -40,11 +40,20 @@ def make_icon(work, destination):
     command('iconutil', '-c', 'icns', iconset, '-o', destination)
 
 
-def prepare_app(publish, app, work, tag):
-    match = re.fullmatch(r'v?(\d+\.\d+\.\d+)(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?', tag)
-    if match is None:
-        raise ValueError(f'The release tag must contain a three-component version: {tag}')
+def bundle_version(tag):
+    """Return the one-to-three integer version Info.plist requires for any release tag.
 
+    The release workflow runs for every tag and publishes Windows assets only when both macOS jobs succeed,
+    so tags such as v1.2 or nightly must not fail the build.
+    """
+    match = re.match(r'v?(\d+)(?:\.(\d+))?(?:\.(\d+))?', tag)
+    if match is None:
+        print(f'Release tag {tag!r} has no numeric version; using 0.0.0 for the application bundle', flush=True)
+        return '0.0.0'
+    return '.'.join(str(int(part or 0)) for part in match.groups())
+
+
+def prepare_app(publish, app, work, tag):
     contents = app / 'Contents'
     macos = contents / 'MacOS'
     frameworks = contents / 'Frameworks'
@@ -93,7 +102,7 @@ def prepare_app(publish, app, work, tag):
     make_icon(work, resources / 'AppIcon.icns')
 
     nested_code = [*(frameworks / source.name for source in libraries), aria2, *runtime[1:]]
-    version = match[1]
+    version = bundle_version(tag)
     minimums = ['15.0']  # The minimum macOS version supported by .NET 10.
     for binary in [*nested_code, runtime[0]]:
         minimum = minimum_macos(binary)
@@ -178,7 +187,32 @@ def sign_app(app, nested_code, work, signing, hardened):
     command('codesign', '--verify', '--deep', '--strict', '--verbose=2', app)
 
 
+def notarize(path, notary):
+    result = subprocess.run(('xcrun', 'notarytool', 'submit', path, *notary, '--wait',
+                             '--timeout', '45m', '--output-format', 'json'), capture_output=True, text=True)
+    print(result.stdout, flush=True)
+    response = json.loads(result.stdout) if result.stdout.strip() else {}
+    if result.returncode or response.get('status') != 'Accepted':
+        if response.get('id'):
+            subprocess.run(('xcrun', 'notarytool', 'log', response['id'], *notary), check=False)
+        raise RuntimeError(f'Apple notarization failed for {path.name}: {result.stderr.strip()}')
+
+
+def staple(path):
+    command('xcrun', 'stapler', 'staple', path)
+    command('xcrun', 'stapler', 'validate', path)
+
+
 def create_dmg(app, path, signing, notary):
+    if notary is not None:
+        # Staple the application itself before imaging it. A ticket stapled only to the disk image does not
+        # travel with the app copied to /Applications, so an offline first launch could not verify it.
+        archive = path.parent / f'{app.stem}.zip'
+        command('ditto', '-c', '-k', '--keepParent', app, archive)
+        notarize(archive, notary)
+        archive.unlink()
+        staple(app)
+
     stage = path.parent / 'image'
     stage.mkdir()
     command('ditto', app, stage / app.name)
@@ -189,16 +223,8 @@ def create_dmg(app, path, signing, notary):
 
     command('codesign', *signing, path)
     command('codesign', '--verify', '--verbose=2', path)
-    result = subprocess.run(('xcrun', 'notarytool', 'submit', path, *notary, '--wait',
-                             '--timeout', '45m', '--output-format', 'json'), capture_output=True, text=True)
-    print(result.stdout, flush=True)
-    response = json.loads(result.stdout) if result.stdout.strip() else {}
-    if result.returncode or response.get('status') != 'Accepted':
-        if response.get('id'):
-            subprocess.run(('xcrun', 'notarytool', 'log', response['id'], *notary), check=False)
-        raise RuntimeError(f'Apple notarization failed: {result.stderr.strip()}')
-    command('xcrun', 'stapler', 'staple', path)
-    command('xcrun', 'stapler', 'validate', path)
+    notarize(path, notary)
+    staple(path)
 
 
 def main():
