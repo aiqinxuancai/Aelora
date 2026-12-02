@@ -97,8 +97,17 @@ public static class ConfigurationEndpoints
         api.MapPost("/nodes/{id}/select", (string id, StateStore store, AriaRpc rpc) => { _ = rpc.Node(id); store.Update(s => s.SelectedNodeId = id); return Results.Ok(); });
         api.MapPost("/nodes/{id}/test", (string id, AriaRpc rpc, CancellationToken ct) => rpc.Call("getVersion", nodeId: id, ct: ct));
         api.MapGet("/nodes/{id}/directory", async (string id, DownloadPaths paths, CancellationToken ct) => new { directory = await paths.Default(id, ct) });
-        api.MapPost("/push/test", async (BackgroundWorker worker, CancellationToken ct) => { await worker.Push("Aria2Fast Web", "测试通知发送成功", ct); return Results.Ok(); });
-        api.MapPost("/bark/test", async (BackgroundWorker worker, CancellationToken ct) => { await worker.PushBark("Aria2Fast Web", "测试通知发送成功", ct); return Results.Ok(); });
+        var notificationSample = new DownloadCompletion("示例视频.mkv", "256 MB");
+        api.MapPost("/push/test", async (BackgroundWorker worker, CancellationToken ct) =>
+        {
+            await worker.Push(notificationSample.PushDeerTitle + "（测试）", notificationSample.PushDeerBody(null), ct);
+            return Results.Ok();
+        });
+        api.MapPost("/bark/test", async (BackgroundWorker worker, CancellationToken ct) =>
+        {
+            await worker.PushBark(notificationSample.Name, notificationSample.BarkBody(null) + "\n这是一条测试通知", ct);
+            return Results.Ok();
+        });
         api.MapPost("/ai/test", async (AiService ai, CancellationToken ct) => new { text = await ai.Send("请回复：连接成功", "你是接口测试助手。", ct) });
         api.MapPost("/ai/test-profile", async (AiProfile profile, AiService ai, CancellationToken ct) =>
         {

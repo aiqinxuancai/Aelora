@@ -54,16 +54,16 @@ public sealed class BackgroundWorker(StateStore store, SubscriptionService subsc
                     }
                     // Only the local node's files are readable by this server.
                     if (download.NodeId == "local") library.Completed(download.Gid, task);
-                    var name = task["bittorrent"]?["info"]?["name"]?.ToString() ?? task["files"]?[0]?["path"]?.ToString() ?? download.Name;
+                    var completion = DownloadCompletion.FromTask(task, download.Name);
                     var sent = true;
                     var link = download.NodeId == "local" ? library.PlayLink(task) : null;
                     if (snapshot.Settings.PushEnabled && !download.PushDeerNotified)
-                        sent &= await NotifyCompletion(download, name, link, bark: false, ct);
+                        sent &= await NotifyCompletion(download, completion, link, bark: false, ct);
                     if (snapshot.Settings.BarkEnabled && !download.BarkNotified)
-                        sent &= await NotifyCompletion(download, name, link, bark: true, ct);
+                        sent &= await NotifyCompletion(download, completion, link, bark: true, ct);
                     if (!sent) continue;
                     store.Update(s => s.Downloads.First(x => x.NodeId == download.NodeId && x.Gid == download.Gid).Notified = true);
-                    store.Log("下载完成：" + name, "success");
+                    store.Log("下载完成：" + completion.Name, "success");
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogDebug(ex, "节点完成检查失败 {Node}", node); }
@@ -82,12 +82,12 @@ public sealed class BackgroundWorker(StateStore store, SubscriptionService subsc
     }
 
     /// <summary>With a public address set, a finished video links to the player (Bark opens it on tap; PushDeer shows it in the text).</summary>
-    private async Task<bool> NotifyCompletion(Models.DownloadRecord download, string name, string? link, bool bark, CancellationToken ct)
+    private async Task<bool> NotifyCompletion(Models.DownloadRecord download, DownloadCompletion completion, string? link, bool bark, CancellationToken ct)
     {
         try
         {
-            if (bark) await PushBark("下载完成", name, ct, link);
-            else await Push("下载完成", link == null ? name : name + "\n\n播放：" + link, ct);
+            if (bark) await PushBark(completion.Name, completion.BarkBody(link), ct, link);
+            else await Push(completion.PushDeerTitle, completion.PushDeerBody(link), ct);
             store.Update(s =>
             {
                 var record = s.Downloads.First(x => x.NodeId == download.NodeId && x.Gid == download.Gid);
@@ -111,7 +111,7 @@ public sealed class BackgroundWorker(StateStore store, SubscriptionService subsc
         endpoint.Path = endpoint.Path.TrimEnd('/');
         if (!endpoint.Path.EndsWith("/push", StringComparison.OrdinalIgnoreCase)) endpoint.Path += "/push";
         using var client = http.Create();
-        var message = new Dictionary<string, string> { ["device_key"] = settings.BarkKey.Trim(), ["title"] = title, ["body"] = description };
+        var message = new Dictionary<string, string> { ["device_key"] = settings.BarkKey.Trim(), ["title"] = title, ["body"] = description, ["group"] = "Aria2Fast" };
         if (url != null) message["url"] = url;
         using var response = await client.PostAsJsonAsync(endpoint.Uri, message, ct);
         response.EnsureSuccessStatusCode();

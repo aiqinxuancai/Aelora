@@ -294,14 +294,16 @@ def start_app(real=False, password=None):
     server = ThreadingHTTPServer(('127.0.0.1', 0), Fixtures)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     fixture = f'http://127.0.0.1:{server.server_port}'
-    data = tempfile.TemporaryDirectory(prefix='aria2fast-integration-')
+    temporary = tempfile.TemporaryDirectory(prefix='aria2fast-integration-')
+    # Windows TEMP can use an 8.3 alias, which .NET expands in paths returned by the app.
+    data = Path(temporary.name).resolve(strict=True)
     # Never collide with a user's existing aria2 RPC server on port 6800.
     if real:
-        Path(data.name, 'state.json').write_text(json.dumps({'settings': {'localRpcPort': free_port()}}), encoding='utf-8')
-    logs = open(Path(data.name) / 'app.log', 'w', encoding='utf-8')
+        (data / 'state.json').write_text(json.dumps({'settings': {'localRpcPort': free_port()}}), encoding='utf-8')
+    logs = open(data / 'app.log', 'w', encoding='utf-8')
     port = free_port()
     base = f'http://127.0.0.1:{port}'
-    env = {**os.environ, 'ARIA2FAST_DESKTOP': 'false', 'ARIA2FAST_DATA_DIR': data.name, 'ARIA2FAST_DOWNLOAD_DIR': str(Path(data.name) / 'downloads'), 'ARIA2FAST_LOCAL_ENABLED': str(real).lower(), 'ASPNETCORE_URLS': base, 'ASPNETCORE_ENVIRONMENT': 'Production'}
+    env = {**os.environ, 'ARIA2FAST_DESKTOP': 'false', 'ARIA2FAST_DATA_DIR': str(data), 'ARIA2FAST_DOWNLOAD_DIR': str(data / 'downloads'), 'ARIA2FAST_LOCAL_ENABLED': str(real).lower(), 'ASPNETCORE_URLS': base, 'ASPNETCORE_ENVIRONMENT': 'Production'}
     if password is None:
         env.pop('ARIA2FAST_PASSWORD', None)
     else:
@@ -310,7 +312,7 @@ def start_app(real=False, password=None):
     if published:
         executable = Path(published).resolve() / ('Aria2Fast.Web.exe' if os.name == 'nt' else 'Aria2Fast.Web')
         command = [str(executable)]
-        cwd = Path(data.name)  # Verify assets resolve even outside the publish directory.
+        cwd = data  # Verify assets resolve even outside the publish directory.
     else:
         dll = ROOT / 'src/Aria2Fast.Web/bin/Release/net10.0/Aria2Fast.Web.dll'
         if not dll.exists():
@@ -334,7 +336,7 @@ def start_app(real=False, password=None):
         server.shutdown()
         logs.close()
         try:
-            data.cleanup()
+            temporary.cleanup()
         except PermissionError:
             pass
 
@@ -342,7 +344,7 @@ def start_app(real=False, password=None):
 
     def app_log():
         logs.flush()
-        return (Path(data.name) / 'app.log').read_text(encoding='utf-8', errors='replace')
+        return (data / 'app.log').read_text(encoding='utf-8', errors='replace')
 
     for _ in range(200):
         try:
@@ -374,7 +376,7 @@ def start_app(real=False, password=None):
         return json.loads(content) if content else None
 
     assert request.urlopen(base).status == 200
-    assert not (Path(data.name) / 'initial-password.txt').exists()
+    assert not (data / 'initial-password.txt').exists()
     if password is None:
         assert api('/auth') == {'authenticated': True, 'passwordRequired': False}
         api('/nodes/local/select', 'POST', expected=403, csrf=False)
@@ -396,7 +398,7 @@ def start_app(real=False, password=None):
     if not real:
         api('/nodes', 'POST', {'id': 'fixture', 'name': '测试节点', 'url': fixture + '/jsonrpc', 'secret': 'test', 'downloadDirectory': '/downloads'})
         api('/nodes/fixture/select', 'POST')
-    return base, fixture, api, cleanup, data.name
+    return base, fixture, api, cleanup, str(data)
 
 
 def check_mikan_sites(api, fixture):
@@ -518,7 +520,7 @@ def check_subscription_files_after_restart(api, fixture, data):
     assert all(p.is_file() and p.parent == Path(data) / directory for p in [*paths, *kept]), (paths, kept)
     endpoint = '/subscriptions/' + first['id']
     before = api(endpoint + '/files')
-    assert {Path(f['path']) for f in before['files']} == set(paths), before
+    assert {Path(f['path']) for f in before['files']} == set(paths), (before, paths)
     assert api('/local/restart', 'POST')['running']
     for gid in gids:
         api('/tasks/' + gid + '?node=local', expected=502)
@@ -943,17 +945,28 @@ def check_transcoding(api, data):
 def check_play_link(api, fixture):
     """A finished local video notifies with a link to its player page. Needs real aria2: the fixture node is remote."""
     config = api('/state')['settings']
-    api('/settings', 'PUT', {**config, 'publicUrl': 'https://media.example/', 'barkEnabled': True, 'barkKey': 'bark-key', 'barkEndpoint': fixture + '/bark/'})
+    api('/settings', 'PUT', {
+        **config, 'publicUrl': 'https://media.example/',
+        'pushEnabled': True, 'pushKey': 'deer-key', 'pushEndpoint': fixture + '/pushdeer',
+        'barkEnabled': True, 'barkKey': 'bark-key', 'barkEndpoint': fixture + '/bark/'
+    })
     NOTIFICATIONS.clear()
-    result = api('/tasks', 'POST', {'urls': [fixture + '/file-episode-01.mkv'], 'nodeId': 'local'})
+    filename = 'file-episode-01.mkv'
+    result = api('/tasks', 'POST', {'urls': [fixture + '/' + filename], 'nodeId': 'local'})
     assert result[0]['error'] is None, result
     for _ in range(300):
         if any(provider == 'bark' for provider, _ in NOTIFICATIONS):
             break
         time.sleep(.2)
-    bark = next(body for provider, body in NOTIFICATIONS if provider == 'bark')
-    expected = 'https://media.example/#play/' + hashlib.sha256('file-episode-01.mkv'.encode()).hexdigest()[:16]
-    assert bark['url'] == expected and bark['body'].endswith('file-episode-01.mkv'), bark
+    received = dict(NOTIFICATIONS)
+    expected = 'https://media.example/#play/' + hashlib.sha256(filename.encode()).hexdigest()[:16]
+    assert received['bark'] == {
+        'device_key': 'bark-key', 'title': filename, 'body': '下载完成 · 92 KB\n点击通知播放',
+        'group': 'Aria2Fast', 'url': expected,
+    }, received
+    assert received['pushdeer'] == {
+        'pushkey': ['deer-key'], 'text': [filename + ' · 下载完成'], 'desp': ['92 KB\n\n播放：' + expected], 'type': ['text'],
+    }, received
     api('/settings', 'PUT', config)
     print('PASS completion notification links to the player (real aria2)')
 
