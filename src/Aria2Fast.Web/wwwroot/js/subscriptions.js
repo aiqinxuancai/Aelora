@@ -240,6 +240,7 @@ export function editSubscription(source={}){
 }
 
 function showCheck(result){
-  toast('检查完成：提交 '+result.submitted+' 个任务，首次跳过 '+result.skipped+' 条');
+  const duplicates=result.duplicates?'，重复资源跳过 '+result.duplicates+' 条':'';
+  toast('检查完成：提交 '+result.submitted+' 个任务，首次跳过 '+result.skipped+' 条'+duplicates);
   if(result.errors?.length)toast(result.errors.join('\n'),true);
 }

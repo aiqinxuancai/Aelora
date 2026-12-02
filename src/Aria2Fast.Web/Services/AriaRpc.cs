@@ -28,7 +28,8 @@ public sealed class AriaRpc(StateStore store, HttpGateway http, MikanSites? mika
                         if (saved[option] is { } value) options[option] = value.ToString();
             }
             catch (InvalidOperationException) { } // aria2 may discard options for stopped tasks.
-            var newGid = await Submit(urls, options, node.Id, hasTorrentType: false, ct);
+            var torrent = await Prefetch(urls[0], hasTorrentType: false, ct);
+            var newGid = await Submit(urls, options, node.Id, torrent, ct);
             retried[key] = newGid;
             if (retried.Count > 2000) retried.Remove(retried.Keys.First());
             Track(node.Id, newGid, urls[0]);
@@ -72,53 +73,74 @@ public sealed class AriaRpc(StateStore store, HttpGateway http, MikanSites? mika
         return new { nodeId = id, stats = data[0], active = data[1], waiting = data[2], stopped = data[3] };
     }
 
-    public Task<string> Add(string uri, string? directory, string? nodeId = null, Dictionary<string, string>? options = null, CancellationToken ct = default) =>
-        Add(uri, directory, nodeId, options, hasTorrentType: false, ct);
+    internal async Task<JsonObject[]> SubscriptionTasks(string nodeId, CancellationToken ct)
+    {
+        string[] fields = ["gid", "status", "dir", "infoHash", "followedBy", "following"];
+        string[] stoppedFields = nodeId == "local" ? [.. fields, "files"] : fields;
+        var results = await Task.WhenAll(
+            Call("tellActive", [fields], nodeId, ct),
+            Call("tellWaiting", [0, 1000, fields], nodeId, ct),
+            Call("tellStopped", [0, 1000, stoppedFields], nodeId, ct));
+        return results.SelectMany(x => x.AsArray()).OfType<JsonObject>().ToArray();
+    }
 
-    internal Task<string> Add(FeedItem item, string? directory, string nodeId, CancellationToken ct) =>
-        Add(item.Url, directory, nodeId, options: null, item.HasTorrentType, ct);
-
-    private async Task<string> Add(string uri, string? directory, string? nodeId, Dictionary<string, string>? options, bool hasTorrentType, CancellationToken ct)
+    public async Task<string> Add(string uri, string? directory, string? nodeId = null, Dictionary<string, string>? options = null, CancellationToken ct = default)
     {
         if (!Uri.TryCreate(uri, UriKind.Absolute, out var parsed) || parsed.Scheme is not ("http" or "https" or "ftp" or "magnet")) throw new ArgumentException("不支持的下载链接");
         var node = Node(nodeId);
         options ??= [];
         var dir = string.IsNullOrWhiteSpace(directory) ? (node.Id == "local" ? store.Read().Settings.DownloadDirectory : node.DownloadDirectory) : directory;
         if (!string.IsNullOrWhiteSpace(dir)) options["dir"] = dir;
-        var gid = await Submit([uri], options, node.Id, hasTorrentType, ct);
+        var torrent = await Prefetch(uri, hasTorrentType: false, ct);
+        var gid = await Submit([uri], options, node.Id, torrent, ct);
         Track(node.Id, gid, uri);
         return gid;
     }
 
-    private async Task<string> Submit(string[] urls, Dictionary<string, string> options, string nodeId, bool hasTorrentType, CancellationToken ct)
+    internal async Task<PrefetchedTorrent?> Prefetch(string url, bool hasTorrentType, CancellationToken ct)
     {
         var settings = store.Read().Settings;
-        if (Uri.TryCreate(urls[0], UriKind.Absolute, out var source) && TorrentDownloadService.Matches(source, settings, hasTorrentType))
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var source) || !TorrentDownloadService.Matches(source, settings, hasTorrentType))
+            return null;
+        var isMikan = TorrentDownloadService.IsMikan(source, settings, hasTorrentType);
+        IReadOnlyList<string>? mikanSites = null;
+        if (isMikan) mikanSites = mikan == null ? settings.MikanSites : await mikan.Ordered(ct);
+        try { return await torrents.Fetch(source, mikanSites, ct); }
+        catch (TorrentPrefetchException ex) when (ex.Unreachable && !isMikan)
         {
-            PrefetchedTorrent? fetched = null;
-            var isMikan = TorrentDownloadService.IsMikan(source, settings, hasTorrentType);
-            IReadOnlyList<string>? mikanSites = null;
-            if (isMikan) mikanSites = mikan == null ? settings.MikanSites : await mikan.Ordered(ct);
-            try { fetched = await torrents.Fetch(source, mikanSites, ct); }
-            catch (TorrentPrefetchException ex) when (ex.Unreachable && !isMikan)
-            {
-                // The download node may still reach a site the Web server cannot; keep the previous direct behaviour.
-                store.Log("服务端预取种子失败，已交由下载节点直接下载：" + source.Authority, "warning", ex.Message);
-            }
+            // The download node may still reach a site the Web server cannot.
+            store.Log("服务端预取种子失败，已交由下载节点直接下载：" + source.Authority, "warning", ex.Message);
+            return null;
+        }
+    }
+
+    internal Task<string> SubmitSubscription(string url, string directory, string nodeId, PrefetchedTorrent? torrent, CancellationToken ct) =>
+        Submit([url], string.IsNullOrWhiteSpace(directory) ? [] : new() { ["dir"] = directory }, nodeId, torrent, ct);
+
+    private async Task<string> Submit(string[] urls, Dictionary<string, string> options, string nodeId, PrefetchedTorrent? torrent, CancellationToken ct)
+    {
+        if (torrent != null)
+        {
             // An old failed HTTP task's output name belongs to the torrent, not its payload.
             var torrentOptions = new Dictionary<string, string>(options);
             torrentOptions.Remove("out");
-            if (fetched?.Data is { } data)
+            if (torrent.Data is { } data)
                 return (await Call("addTorrent", [Convert.ToBase64String(data), Array.Empty<string>(), torrentOptions], nodeId, ct)).ToString();
-            if (fetched?.Magnet is { } magnet)
+            if (torrent.Magnet is { } magnet)
                 return (await Call("addUri", [new[] { magnet }, torrentOptions], nodeId, ct)).ToString();
         }
         return (await Call("addUri", [urls, options], nodeId, ct)).ToString();
     }
 
-    public void Track(string nodeId, string gid, string name) => store.Update(s =>
+    public void Track(string nodeId, string gid, string name) => store.Update(s => Track(s, nodeId, gid, name));
+
+    internal static void Track(AppState state, string nodeId, string gid, string name, string? subscriptionDirectory = null, string? infoHash = null)
     {
-        s.Downloads.Add(new(nodeId, gid, name, DateTimeOffset.UtcNow));
-        if (s.Downloads.Count > 20000) s.Downloads.RemoveAll(x => x.Notified);
-    });
+        state.Downloads.Add(new(nodeId, gid, name, DateTimeOffset.UtcNow)
+        {
+            SubscriptionDirectory = subscriptionDirectory,
+            SubscriptionInfoHash = infoHash
+        });
+        if (state.Downloads.Count > 20000) state.Downloads.RemoveAll(x => x.Notified);
+    }
 }

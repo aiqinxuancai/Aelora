@@ -18,6 +18,15 @@ static class AnimeSourcesTests
         var count = 0;
         void Test(string name, Action action) { action(); count++; Console.WriteLine("PASS " + name); }
 
+        Test("Torrent identity hashes the exact top-level info dictionary", () =>
+        {
+            const string info = "d6:lengthi4e4:name1:x12:piece lengthi16384e6:pieces20:abcdefghijklmnopqrste";
+            var expected = Convert.ToHexString(SHA1.HashData(Encoding.ASCII.GetBytes(info)));
+            Check(TorrentDownloadService.Validate(Encoding.ASCII.GetBytes("d8:announce1:a4:info" + info + "e")) == expected);
+            Check(TorrentDownloadService.Validate(Encoding.ASCII.GetBytes("d8:announce1:b4:info" + info + "e")) == expected);
+            Throws<InvalidDataException>(() => TorrentDownloadService.Validate("d4:nestd4:infodeee"u8.ToArray()));
+        });
+
         Test("Nyaa feed: .torrent link, GiB size, info hash, seeders and view page", () =>
         {
             var item = FeedService.Parse($"""

@@ -48,12 +48,21 @@ public sealed class BackgroundWorker(StateStore store, SubscriptionService subsc
                         {
                             s.Downloads.First(x => x.NodeId == download.NodeId && x.Gid == download.Gid).Notified = true;
                             foreach (var child in children)
-                                if (!s.Downloads.Any(x => x.NodeId == download.NodeId && x.Gid == child!.ToString())) s.Downloads.Add(new(download.NodeId, child!.ToString(), download.Name, DateTimeOffset.UtcNow));
+                                if (!s.Downloads.Any(x => x.NodeId == download.NodeId && x.Gid == child!.ToString()))
+                                    AriaRpc.Track(s, download.NodeId, child!.ToString(), download.Name, download.SubscriptionDirectory, download.SubscriptionInfoHash);
                         });
                         continue;
                     }
                     // Only the local node's files are readable by this server.
                     if (download.NodeId == "local") library.Completed(download.Gid, task);
+                    if (download.SubscriptionDirectory != null && !download.SubscriptionCompleted)
+                        store.Update(s =>
+                        {
+                            var record = s.Downloads.First(x => x.NodeId == download.NodeId && x.Gid == download.Gid);
+                            record.SubscriptionDirectory = task["dir"]?.ToString() ?? record.SubscriptionDirectory;
+                            record.SubscriptionInfoHash = TorrentDownloadService.NormalizeInfoHash(task["infoHash"]?.ToString()) ?? record.SubscriptionInfoHash;
+                            record.SubscriptionCompleted = true;
+                        });
                     var completion = DownloadCompletion.FromTask(task, download.Name);
                     var sent = true;
                     var link = download.NodeId == "local" ? library.PlayLink(task) : null;

@@ -226,6 +226,12 @@ public sealed record DownloadRecord(string NodeId, string Gid, string Name, Date
     public bool Notified { get; set; }
     public bool PushDeerNotified { get; set; }
     public bool BarkNotified { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SubscriptionDirectory { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SubscriptionInfoHash { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SubscriptionCompleted { get; set; }
 }
 
 public sealed class TrackerCache

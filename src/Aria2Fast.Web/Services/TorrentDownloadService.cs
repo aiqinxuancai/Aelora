@@ -1,10 +1,12 @@
-﻿using Aria2Fast.Web.Infrastructure;
+﻿using System.Security.Cryptography;
+using Aria2Fast.Web.Infrastructure;
 using Aria2Fast.Web.Models;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace Aria2Fast.Web.Services;
 
 /// <summary>A prefetched download: torrent bytes, or the magnet link the site redirected to.</summary>
-public sealed record PrefetchedTorrent(byte[]? Data, string? Magnet);
+public sealed record PrefetchedTorrent(byte[]? Data, string? Magnet, string? InfoHash = null);
 
 /// <summary>Raised when every candidate site failed. <see cref="Unreachable"/> means no site could be connected to at all.</summary>
 public sealed class TorrentPrefetchException(string message, bool unreachable) : InvalidOperationException(message)
@@ -62,7 +64,7 @@ public sealed class TorrentDownloadService(HttpGateway http)
             if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.TryGetValues("Location", out var values) && values.FirstOrDefault() is { Length: > 0 } location)
             {
                 // Prowlarr, Jackett and several sites answer a download link with a redirect to the magnet link.
-                if (location.StartsWith("magnet:", StringComparison.OrdinalIgnoreCase)) return new(null, location);
+                if (location.StartsWith("magnet:", StringComparison.OrdinalIgnoreCase)) return new(null, location, MagnetInfoHash(location));
                 if (!Uri.TryCreate(url, location, out var next) || next.Scheme is not ("http" or "https")) throw new InvalidDataException("站点跳转到了不支持的地址");
                 url = next;
                 continue;
@@ -79,17 +81,58 @@ public sealed class TorrentDownloadService(HttpGateway http)
                 buffer.Write(chunk, 0, count);
             }
             var bytes = buffer.ToArray();
-            Validate(bytes);
-            return new(bytes, null);
+            return new(bytes, null, Validate(bytes));
         }
         throw new InvalidDataException("跳转次数过多");
     }
 
-    // Validate the bencoded envelope before submitting it, including HTTP 200 pollution pages.
-    public static void Validate(byte[] data)
+    internal static string? MagnetInfoHash(string? url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "magnet") return null;
+        const string prefix = "urn:btih:";
+        foreach (var value in QueryHelpers.ParseQuery(uri.Query).GetValueOrDefault("xt"))
+            if (value?.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) == true && NormalizeInfoHash(value[prefix.Length..]) is { } hash)
+                return hash;
+        return null;
+    }
+
+    internal static string? NormalizeInfoHash(string? value)
+    {
+        if (value == null) return null;
+        value = value.Trim();
+        if (value.Length == 40) return value.All(Uri.IsHexDigit) ? value.ToUpperInvariant() : null;
+        if (value.Length != 32) return null;
+
+        Span<byte> bytes = stackalloc byte[20];
+        var accumulator = 0;
+        var bits = 0;
+        var offset = 0;
+        foreach (var symbol in value)
+        {
+            var digit = symbol switch
+            {
+                >= 'A' and <= 'Z' => symbol - 'A',
+                >= 'a' and <= 'z' => symbol - 'a',
+                >= '2' and <= '7' => symbol - '2' + 26,
+                _ => -1,
+            };
+            if (digit < 0) return null;
+            accumulator = (accumulator << 5) | digit;
+            bits += 5;
+            if (bits < 8) continue;
+            bits -= 8;
+            bytes[offset++] = (byte)(accumulator >> bits);
+            accumulator &= (1 << bits) - 1;
+        }
+        return Convert.ToHexString(bytes);
+    }
+
+    // Validate the bencoded envelope and hash the exact encoded info dictionary.
+    public static string Validate(byte[] data)
     {
         var position = 0;
-        var hasInfo = false;
+        var infoStart = 0;
+        var infoLength = 0;
         InvalidDataException Invalid() => new("返回内容不是有效种子，可能是站点错误页面或文件损坏");
         ReadOnlySpan<byte> ReadString()
         {
@@ -122,18 +165,25 @@ public sealed class TorrentDownloadService(HttpGateway http)
             if (kind is not ((byte)'d') and not ((byte)'l')) throw Invalid();
             while (position < data.Length && data[position] != 'e')
             {
+                var isInfo = false;
                 if (kind == 'd')
                 {
                     var key = ReadString();
-                    if (depth == 0 && key.SequenceEqual("info"u8))
-                        hasInfo = position < data.Length && data[position] == 'd';
+                    isInfo = depth == 0 && key.SequenceEqual("info"u8);
                 }
+                var start = position;
                 ReadValue(depth + 1);
+                if (isInfo)
+                {
+                    infoStart = start;
+                    infoLength = data[start] == 'd' ? position - start : 0;
+                }
             }
             if (position >= data.Length || data[position++] != 'e') throw Invalid();
         }
         if (data.Length == 0 || data[0] != 'd') throw Invalid();
         ReadValue(0);
-        if (!hasInfo || position != data.Length) throw Invalid();
+        if (infoLength == 0 || position != data.Length) throw Invalid();
+        return Convert.ToHexString(SHA1.HashData(data.AsSpan(infoStart, infoLength)));
     }
 }

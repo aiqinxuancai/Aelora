@@ -1,6 +1,7 @@
 """Local API/real-package smoke tests. No external credentials or networks needed."""
 import argparse
 import atexit
+import base64
 import hashlib
 import http.cookiejar
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PASSWORD = 'integration-password-2026'
 PAYLOAD = 'Aria2Fast 下载验证\n'.encode() * 4096
 TASKS = {}
+OTHER_NODE_TASKS = {}
 COUNTER = 0
 FEED_VERSION = 1
 NOTIFICATIONS = []
@@ -31,6 +33,7 @@ PUSH_CODES = {'pushdeer': 0, 'bark': 200}
 SOURCE_REQUESTS = []
 TORZNAB_KEY = 'fixture-key'
 INFO_HASH = '0123456789abcdef0123456789abcdef01234567'
+TORZNAB_HASHES = (INFO_HASH, '1123456789abcdef0123456789abcdef01234567')
 BGM_AGENTS = []
 MIKAN_IMAGES = []
 MIKAN_CHECKS = []
@@ -55,6 +58,10 @@ def png(width, height, rgb):
 
 POSTER = png(40, 60, (65, 100, 91))
 TORRENT = bencode({b'info': {b'name': b'source-fixture.bin', b'length': 4, b'piece length': 16384, b'pieces': hashlib.sha1(b'test').digest()}})
+SUBSCRIPTION_PAYLOAD = b'Subscription overlap fixture\n' * 256
+SUBSCRIPTION_TORRENT_INFO = {b'name': b'subscription-overlap.bin', b'length': len(SUBSCRIPTION_PAYLOAD), b'piece length': 16384,
+                             b'pieces': hashlib.sha1(SUBSCRIPTION_PAYLOAD).digest(), b'private': 1}
+SUBSCRIPTION_TORRENT_HASH = hashlib.sha1(bencode(SUBSCRIPTION_TORRENT_INFO)).hexdigest()
 
 
 def mikan_search(base, path):
@@ -117,6 +124,8 @@ class Fixtures(BaseHTTPRequestHandler):
 
     def do_GET(self):
         base = f'http://127.0.0.1:{self.server.server_port}'
+        if self.path == '/subscription-overlap.bin':
+            return self.reply_subscription_payload()
         if self.path == '/trackers':
             return self.reply(b'udp://tracker.example:6969/announce\n\nhttps://tracker.example/announce\nudp://tracker.example:6969/announce\ninvalid\n', 'text/plain')
         if self.path == '/empty-trackers':
@@ -134,6 +143,17 @@ class Fixtures(BaseHTTPRequestHandler):
         if self.path == '/feed-torrent':
             item = f'<item><title>BT episode</title><enclosure url="/torrents/download?id=1" length="{len(TORRENT)}" type="application/x-bittorrent"/></item>'
             return self.reply(f'<rss><channel><title>BT fixture</title>{item}</channel></rss>'.encode(), 'application/xml')
+        if self.path.startswith('/RSS/subscription-dedup?'):
+            kind = parse.parse_qs(parse.urlsplit(self.path).query)['kind'][0]
+            attachments = {
+                'plain': [('first', '/file-dedup.bin'), ('second', '/file-dedup.bin')],
+                'plain-overlap': [('plain-overlap', '/file-dedup.bin')],
+                'torrent': [('torrent', '/torrents/dedup-first.torrent')],
+                'torrent-overlap': [('torrent-overlap', '/torrents/dedup-second.torrent')],
+                'torrent-pair': [('torrent', '/torrents/dedup-first.torrent'), ('torrent-overlap', '/torrents/dedup-second.torrent')],
+            }[kind]
+            items = ''.join(f'<item><guid>{guid}</guid><title>{guid}</title><enclosure url="{url}"/></item>' for guid, url in attachments)
+            return self.reply(f'<rss><channel><title>Subscription overlap</title>{items}</channel></rss>'.encode(), 'application/xml')
         if self.path.startswith(('/feed', '/RSS')):
             prefix = parse.parse_qs(parse.urlsplit(self.path).query).get('prefix', [''])[0]
             tag = prefix + '-' if prefix else ''
@@ -163,8 +183,9 @@ class Fixtures(BaseHTTPRequestHandler):
                     return self.reply(b'<error code="100" description="Invalid API Key"/>', 'application/xml')
                 return self.reply(b'<caps><server title="Fixture Indexer"/><searching><search available="yes" supportedParams="q"/></searching><categories><category id="5000" name="TV"><subcat id="5070" name="TV/Anime"/></category></categories></caps>', 'application/xml')
             if route.startswith('/torznab/dl/'):
+                episode = int(route.rsplit('/', 1)[-1])
                 self.send_response(302)
-                self.send_header('Location', f'magnet:?xt=urn:btih:{INFO_HASH}&dn=torznab-{route.rsplit("/", 1)[-1]}')
+                self.send_header('Location', f'magnet:?xt=urn:btih:{TORZNAB_HASHES[episode - 1]}&dn=torznab-{episode}')
                 self.end_headers()
                 return
             if route == '/torrents/hop.torrent':
@@ -172,6 +193,10 @@ class Fixtures(BaseHTTPRequestHandler):
                 self.send_header('Location', '/torrents/valid.torrent')
                 self.end_headers()
                 return
+            if route in ('/torrents/dedup-first.torrent', '/torrents/dedup-second.torrent'):
+                torrent = bencode({b'info': SUBSCRIPTION_TORRENT_INFO, b'comment': route.encode(),
+                                   b'url-list': [(base + '/subscription-overlap.bin').encode()]})
+                return self.reply(torrent, 'application/x-bittorrent')
             if route.startswith('/torrents/'):
                 return self.reply(b'<html>Just a moment...</html>' if 'html' in route else TORRENT, 'application/x-bittorrent')
             items = source_feed(base, self.path)
@@ -190,9 +215,31 @@ class Fixtures(BaseHTTPRequestHandler):
             return self.reply(b'<svg xmlns="http://www.w3.org/2000/svg" width="320" height="480"><rect width="320" height="480" fill="#41645b"/><circle cx="210" cy="160" r="90" fill="#8bbdaf"/><text x="25" y="380" fill="white" font-size="30">Test fixture</text></svg>', 'image/svg+xml')
         self.send_error(404)
 
+    def do_HEAD(self):
+        if self.path == '/subscription-overlap.bin':
+            return self.reply_subscription_payload()
+        self.send_error(501, 'Unsupported method (HEAD)')
+
+    def reply_subscription_payload(self):
+        length = len(SUBSCRIPTION_PAYLOAD)
+        range_header = self.headers.get('Range')
+        if range_header:
+            first, last = range_header.removeprefix('bytes=').split('-')
+            start, end = int(first), min(int(last), length - 1) if last else length - 1
+            self.send_response(206)
+            self.send_header('Content-Range', f'bytes {start}-{end}/{length}')
+        else:
+            start, end = 0, length - 1
+            self.send_response(200)
+        self.send_header('Content-Length', str(end - start + 1))
+        self.send_header('Accept-Ranges', 'bytes')
+        self.end_headers()
+        if self.command == 'GET':
+            self.wfile.write(SUBSCRIPTION_PAYLOAD[start:end + 1])
+
     def do_POST(self):
         global COUNTER
-        if self.path == '/jsonrpc' and self.headers.get('Transfer-Encoding', '').lower() == 'chunked':
+        if self.path in ('/jsonrpc', '/jsonrpc-other') and self.headers.get('Transfer-Encoding', '').lower() == 'chunked':
             self.send_error(500, 'aria2 requires Content-Length')
             return
         if self.headers.get('Transfer-Encoding', '').lower() == 'chunked':
@@ -252,33 +299,36 @@ class Fixtures(BaseHTTPRequestHandler):
         args = body.get('params', [])
         if args and isinstance(args[0], str) and args[0].startswith('token:'):
             args = args[1:]
+        tasks = OTHER_NODE_TASKS if self.path == '/jsonrpc-other' else TASKS
         result = 'OK'
         if method == 'getVersion':
             result = {'version': 'fixture-1.0', 'enabledFeatures': ['BitTorrent']}
         elif method == 'getGlobalStat':
-            result = {'downloadSpeed': '1024', 'uploadSpeed': '128', 'numActive': str(sum(t['status'] == 'active' for t in TASKS.values())), 'numWaiting': '0', 'numStopped': '0'}
+            result = {'downloadSpeed': '1024', 'uploadSpeed': '128', 'numActive': str(sum(t['status'] == 'active' for t in tasks.values())), 'numWaiting': '0', 'numStopped': '0'}
         elif method in ['tellActive', 'tellWaiting', 'tellStopped']:
             statuses = {'tellActive': ['active'], 'tellWaiting': ['waiting', 'paused'], 'tellStopped': ['complete', 'error', 'removed']}[method]
-            result = [t for t in TASKS.values() if t['status'] in statuses]
+            result = [t for t in tasks.values() if t['status'] in statuses]
         elif method in ['addUri', 'addTorrent', 'addMetalink']:
             COUNTER += 1
             gid = f'{COUNTER:016x}'
             uri = args[0][0] if method == 'addUri' else 'fixture.torrent'
             opts = args[1] if method == 'addUri' else args[-1]
-            TASKS[gid] = {'gid': gid, 'status': 'active', 'totalLength': str(len(PAYLOAD)), 'completedLength': '2048', 'downloadSpeed': '1024', 'uploadSpeed': '128', 'connections': '4', 'dir': opts.get('dir', '/downloads'), 'files': [{'index': '1', 'path': '/downloads/' + uri.split('/')[-1], 'length': str(len(PAYLOAD)), 'selected': 'true', 'uris': [{'uri': uri}]}]}
+            tasks[gid] = {'gid': gid, 'status': 'active', 'totalLength': str(len(PAYLOAD)), 'completedLength': '2048', 'downloadSpeed': '1024', 'uploadSpeed': '128', 'connections': '4', 'dir': opts.get('dir', '/downloads'), 'files': [{'index': '1', 'path': '/downloads/' + uri.split('/')[-1], 'length': str(len(PAYLOAD)), 'selected': 'true', 'uris': [{'uri': uri}]}]}
+            if method == 'addTorrent' and b'4:info' + bencode(SUBSCRIPTION_TORRENT_INFO) in base64.b64decode(args[0]):
+                tasks[gid]['infoHash'] = SUBSCRIPTION_TORRENT_HASH
             result = [gid] if method == 'addMetalink' else gid
         elif method == 'tellStatus':
-            result = TASKS[args[0]]
+            result = tasks[args[0]]
         elif method in ['pause', 'unpause', 'remove']:
-            TASKS[args[0]]['status'] = {'pause': 'paused', 'unpause': 'active', 'remove': 'removed'}[method]
+            tasks[args[0]]['status'] = {'pause': 'paused', 'unpause': 'active', 'remove': 'removed'}[method]
             result = args[0]
         elif method == 'removeDownloadResult':
-            TASKS.pop(args[0], None)
+            tasks.pop(args[0], None)
         elif method == 'purgeDownloadResult':
-            for gid in [gid for gid, task in TASKS.items() if task['status'] in ['complete', 'removed', 'error']]:
-                TASKS.pop(gid)
+            for gid in [gid for gid, task in tasks.items() if task['status'] in ['complete', 'removed', 'error']]:
+                tasks.pop(gid)
         elif method in ['pauseAll', 'unpauseAll']:
-            for task in TASKS.values():
+            for task in tasks.values():
                 task['status'] = 'paused' if method == 'pauseAll' else 'active'
         elif method in ['getGlobalOption', 'getOption']:
             result = {'dir': '/engine-default', 'max-download-limit': '0', 'max-upload-limit': '0', 'max-concurrent-downloads': '5', 'seed-ratio': '0'}
@@ -489,6 +539,149 @@ def check_subscription_torrent(api, fixture, node, data):
     print('PASS subscription torrent: typed enclosure without a .torrent suffix creates a single BT task')
 
 
+def check_subscription_dedup(api, fixture, node):
+    feed = '/RSS/subscription-dedup?kind='
+    directory = '/downloads/subscription-dedup'
+    other = 'other-download-node'
+    original_tasks = set(TASKS)
+    subscriptions = []
+
+    def gids(sub):
+        history = next(s['history'] for s in api('/subscriptions') if s['id'] == sub['id'])
+        return {entry['gid'] for entry in history if entry['gid']}
+
+    def check(sub):
+        return api('/subscriptions/check', 'POST', {'id': sub['id']})
+
+    def add(url, expected=1, **options):
+        tasks = OTHER_NODE_TASKS if options.get('nodeId') == other else TASKS
+        before = set(tasks)
+        sub = api('/subscriptions', 'POST', {'name': 'Subscription overlap', 'url': url, 'nodeId': node,
+                                             'directory': directory, **options})
+        subscriptions.append(sub)
+        result = check(sub)
+        assert not result['errors'] and result['submitted'] in (0, expected), result
+        # The periodic check can take the same item before this explicit check starts.
+        assert len(set(tasks) - before) == expected and gids(sub) == set(tasks) - before, (sub, result)
+        return sub
+
+    api('/nodes', 'POST', {'id': other, 'name': 'Other download node', 'url': fixture + '/jsonrpc-other', 'downloadDirectory': directory})
+    try:
+        plain = add(fixture + feed + 'plain')
+        assert check(plain)['submitted'] == 0
+        previous_gids = gids(plain)
+        result = api('/subscriptions/' + plain['id'] + '/redownload', 'POST')
+        assert result['submitted'] == 1 and not result['errors'], result
+        assert len(gids(plain) - previous_gids) == 1
+        add(fixture + feed + 'plain-overlap', expected=0)
+
+        first = add('https://mikanani.me' + feed + 'torrent', namePath='Show', season=2)
+        final_directory = directory + '/Show/Season 2'
+        gid, = gids(first)
+        assert TASKS[gid]['dir'] == final_directory and TASKS[gid]['infoHash'] == SUBSCRIPTION_TORRENT_HASH
+        alias = add('https://mikanime.tv' + feed + 'torrent', expected=0, directory=final_directory)
+        overlap = add(fixture + feed + 'torrent-overlap', expected=0, directory=final_directory)
+        assert check(alias)['submitted'] == check(overlap)['submitted'] == 0
+        pair = add(fixture + feed + 'torrent-pair', expected=0, directory=final_directory)
+        result = api('/subscriptions/' + pair['id'] + '/redownload', 'POST')
+        assert result['submitted'] == 1 and not result['errors'] and len(gids(pair)) == 1, result
+        add('https://mikanime.tv' + feed + 'torrent-overlap', directory=directory + '/Other Season')
+        add(fixture + feed + 'torrent', nodeId=other, directory=final_directory)
+
+        legacy_url = fixture + '/feed?prefix=legacy-subscription-dedup'
+        legacy_dir = directory + '/Legacy'
+        legacy_gid = 'f000000000000001'
+        TASKS[legacy_gid] = {**TASKS[gid], 'gid': legacy_gid, 'status': 'complete', 'dir': legacy_dir}
+        legacy = {'name': 'Legacy history', 'url': legacy_url, 'nodeId': node, 'directory': directory + '/Moved',
+                  'enabled': False, 'history': [{'key': 'legacy-release', 'title': 'Legacy release', 'gid': legacy_gid,
+                                                 'url': fixture + '/torrents/dedup-first.torrent', 'time': '2026-01-01T00:00:00Z'}]}
+        assert api('/backup/import', 'POST', [legacy])['imported'] == 1
+        legacy = next(s for s in api('/subscriptions') if s['url'] == legacy_url)
+        subscriptions.append(legacy)
+        add(fixture + feed + 'torrent-overlap&case=legacy', expected=0, directory=legacy_dir)
+        assert gids(legacy) == {legacy_gid}
+    finally:
+        for sub in subscriptions:
+            api('/subscriptions/' + sub['id'], 'DELETE')
+        api('/nodes/' + other, 'DELETE')
+        for gid in set(TASKS) - original_tasks:
+            TASKS.pop(gid, None)
+        OTHER_NODE_TASKS.clear()
+    print('PASS subscription dedup: single round, redownload, Mikan aliases, torrent hash, node and destination isolation, legacy history')
+
+
+def check_subscription_dedup_real(api, data):
+    feed = '/RSS/subscription-dedup?kind=torrent'
+    directory = Path(data) / 'downloads' / 'subscription-dedup'
+
+    def add(origin):
+        return api('/subscriptions', 'POST', {'name': 'Subscription overlap', 'url': origin + feed, 'nodeId': 'local',
+                                              'directory': str(directory)})
+
+    def history(sub):
+        return next(s['history'] for s in api('/subscriptions') if s['id'] == sub['id'])
+
+    downloaded = directory / 'subscription-overlap.bin'
+
+    def check(sub):
+        return api('/subscriptions/check', 'POST', {'id': sub['id']})
+
+    def wait_for_download(sub):
+        entry, = history(sub)
+        gid = entry['gid']
+        task_path = '/tasks/' + gid + '?node=local'
+        for _ in range(100):
+            task = api(task_path)
+            if task['status'] in ('complete', 'error'):
+                break
+            time.sleep(.1)
+        assert task['status'] == 'complete' and task['infoHash'] == SUBSCRIPTION_TORRENT_HASH, task
+        assert downloaded.read_bytes() == SUBSCRIPTION_PAYLOAD
+        return gid
+
+    first = add('https://mikanani.me')
+    result = check(first)
+    assert result['submitted'] == 1 and not result['errors'], result
+    gid = wait_for_download(first)
+    alias = add('https://mikanime.tv')
+    result = check(alias)
+    assert result['submitted'] == 0 and result['duplicates'] == 1 and not result['errors'], result
+
+    def completed_notice():
+        return any(n['message'] == '下载完成：subscription-overlap.bin' for n in api('/state')['notices'])
+
+    for _ in range(100):
+        if completed_notice():
+            break
+        time.sleep(.1)
+    else:
+        raise AssertionError('Subscription completion was not recorded')
+    action = api('/tasks/action', 'POST', {'action': 'forget', 'gids': [gid], 'nodeId': 'local'})
+    assert not action[0]['error'], action
+
+    result = check(alias)
+    assert result['submitted'] == 0 and result['duplicates'] == 1 and not result['errors'], result
+    assert not any(entry['gid'] for entry in history(alias))
+    snapshot = api('/tasks?node=local')
+    assert not any(task.get('infoHash') == SUBSCRIPTION_TORRENT_HASH
+                   for status in ('active', 'waiting', 'stopped') for task in snapshot[status])
+    assert downloaded.read_bytes() == SUBSCRIPTION_PAYLOAD
+
+    downloaded.unlink()
+    result = check(alias)
+    assert result['submitted'] == 1 and not result['errors'], result
+    wait_for_download(alias)
+
+    downloaded.unlink()
+    replacement = add('https://mikanani.tv')
+    result = check(replacement)
+    assert result['submitted'] == 1 and not result['errors'], result
+    wait_for_download(replacement)
+    for sub in (first, alias, replacement):
+        api('/subscriptions/' + sub['id'], 'DELETE')
+    print('PASS real aria2 subscription dedup: Mikan alias does not resubmit after completion and result removal')
+
+
 def check_subscription_names(api, fixture, node):
     """Subscriptions saved without a name are named from their feed; Mikan works carry a poster."""
     mikan = api('/subscriptions', 'POST', {'name': '', 'url': fixture + '/RSS/Search?searchstr=' + parse.quote('测试作品'), 'nodeId': node, 'enabled': False})
@@ -674,7 +867,7 @@ def check_anime_sources(api, fixture, node):
     before = set(TASKS)
     assert api('/subscriptions/check', 'POST', {'id': sub['id']})['submitted'] == 2
     added = [TASKS[g] for g in set(TASKS) - before]
-    assert sorted(t['files'][0]['uris'][0]['uri'] for t in added) == [f'magnet:?xt=urn:btih:{INFO_HASH}&dn=torznab-{i}' for i in (1, 2)], added
+    assert sorted(t['files'][0]['uris'][0]['uri'] for t in added) == [f'magnet:?xt=urn:btih:{digest}&dn=torznab-{i}' for i, digest in enumerate(TORZNAB_HASHES, 1)], added
     backup = json.dumps(api('/backup'))
     assert TORZNAB_KEY not in backup and 'apikey=***' in backup, backup
 
@@ -1164,6 +1357,10 @@ def main():
             assert api('/nodes/engine-default/directory')['directory'] == '/engine-default'
         api('/options', 'POST', {'nodeId': node, 'options': {'on-download-complete': 'invalid'}}, expected=400)
         check_subscription_torrent(api, fixture, node, data)
+        if args.real_aria:
+            check_subscription_dedup_real(api, data)
+        else:
+            check_subscription_dedup(api, fixture, node)
         preview = api('/subscriptions/preview', 'POST', {'url': fixture + '/feed', 'filter': '1080p', 'isFilterRegex': False})
         assert preview['items'][0]['matches']
         excluded = api('/subscriptions/preview', 'POST', {'url': fixture + '/feed', 'filter': '1080p', 'excludeFilter': '1080p', 'isFilterRegex': False})
@@ -1187,7 +1384,7 @@ def main():
         assert filtered == {'submitted': 1, 'skipped': 0, 'errors': []}, filtered
         assert not api('/subscriptions')[0]['enabled']
         api('/subscriptions/missing/redownload', 'POST', expected=400)
-        fresh = api('/subscriptions', 'POST', {'name': '默认补齐测试', 'url': fixture + '/feed?fresh=1', 'nodeId': node})
+        fresh = api('/subscriptions', 'POST', {'name': '默认补齐测试', 'url': fixture + '/feed?prefix=fresh', 'nodeId': node})
         assert fresh['skipExisting'] is False
         assert api('/subscriptions/check', 'POST', {'id': fresh['id']})['submitted'] == 2
         assert api('/subscriptions/check', 'POST', {'id': fresh['id']})['submitted'] == 0
