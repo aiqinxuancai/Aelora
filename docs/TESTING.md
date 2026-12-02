@@ -1,5 +1,11 @@
 # 实际测试记录
 
+## 2026-12-02 Docker 镜像显示「开发版」
+
+- 原因：版本号默认值改为 `0.0.0-dev` 后，只有桌面发行包在发布时传入 tag；`Dockerfile` 的 `dotnet publish` 和 Release 的镜像构建都没有传入，正式镜像一律显示「开发版」，且开发版不会提示新版本。
+- 修复：`Dockerfile` 新增 `APP_VERSION` 构建参数，Release 的两个镜像（含 ffmpeg 版）传入 tag；CI 的 Docker 任务以 `APP_VERSION=v9.9.9-ci` 构建，并断言 `/api/update` 返回该版本、`docker` 模式、非开发版。
+- 本机没有 Docker：用与 `Dockerfile` 相同的参数执行 `dotnet publish`（框架依赖、`UseAppHost=false`、`InformationalVersion=v1.2.3`），以容器环境变量运行，`/api/update` 返回 `v1.2.3`、`docker`、非开发版；也验证了参数为空时 shell 不追加任何选项。镜像本身的构建与 CI 断言需推送后由 GitHub Actions 验证。
+
 ## 2026-12-02 端口顺延、版本与自动更新、设置页精简
 
 - 端口：启动前检查回环地址上的占用（Windows 用独占绑定，其他系统用回环连接），再沿用绑定失败重试。实测本机 `GetActiveTcpListeners` 返回的监听列表不完整，未采用。

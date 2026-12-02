@@ -3,7 +3,10 @@ WORKDIR /source
 COPY src/Aria2Fast.Web/Aria2Fast.Web.csproj src/Aria2Fast.Web/
 RUN dotnet restore src/Aria2Fast.Web/Aria2Fast.Web.csproj
 COPY src/Aria2Fast.Web/ src/Aria2Fast.Web/
-RUN dotnet publish src/Aria2Fast.Web/Aria2Fast.Web.csproj -c Release --no-restore -o /out /p:UseAppHost=false
+# Release images pass the tag (--build-arg APP_VERSION=v1.2.3), shown in the app and compared with new releases.
+# Without it the image reports a development build, which never offers updates.
+ARG APP_VERSION=
+RUN dotnet publish src/Aria2Fast.Web/Aria2Fast.Web.csproj -c Release --no-restore -o /out /p:UseAppHost=false ${APP_VERSION:+-p:InformationalVersion=$APP_VERSION}
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 # --build-arg WITH_FFMPEG=true adds the distribution's ffmpeg for remuxing / transcoding in the media library, plus VAAPI
