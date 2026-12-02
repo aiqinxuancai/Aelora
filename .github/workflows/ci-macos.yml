@@ -1,0 +1,27 @@
+name: Verify macOS bundles
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  macos-bundle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Bundle and verify Homebrew aria2
+        run: |
+          brew install aria2
+          python3 scripts/bundle-macos.py artifacts/aria2
+          mv artifacts/aria2 "${RUNNER_TEMP}/aria2 relocated"
+          cd "${RUNNER_TEMP}"
+          env -u DYLD_LIBRARY_PATH -u DYLD_FALLBACK_LIBRARY_PATH "${RUNNER_TEMP}/aria2 relocated/aria2c" --version

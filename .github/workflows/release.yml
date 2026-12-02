@@ -10,8 +10,10 @@ concurrency:
 jobs:
   checks:
     uses: ./.github/workflows/ci.yml
+  macos-checks:
+    uses: ./.github/workflows/ci-macos.yml
   binaries:
-    needs: checks
+    needs: [checks, macos-checks]
     strategy:
       fail-fast: false
       matrix:
@@ -116,6 +118,7 @@ jobs:
           name: release-${{ matrix.rid }}
           path: artifacts/release/*
   image:
+    # Container publishing only depends on Linux and Docker validation.
     needs: checks
     runs-on: ubuntu-latest
     permissions:
