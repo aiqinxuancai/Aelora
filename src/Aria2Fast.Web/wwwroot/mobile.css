@@ -1,27 +1,56 @@
+/* 移动端任务列表：紧凑三行布局
+   行1：名称（最多两行）+ 状态
+   行2：进度条（已完成任务隐藏）
+   行3：百分比 · 已下载/总大小 · 速度 …… 操作按钮 */
 @media (max-width: 760px) {
   #task-list .table-scroll { overflow: visible; }
   #task-list table { min-width: 0; display: block; }
   #task-list thead { display: none; }
   #task-list tbody { display: block; }
   #task-list tr {
-    display: grid;
-    grid-template-columns: 28px minmax(0, 1fr) auto;
-    padding: 18px 14px;
-    gap: 10px;
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    padding: 10px 12px 10px 38px;
     border-top: 1px solid var(--line);
   }
-  #task-list td { border: 0; padding: 0; min-width: 0; }
-  #task-list td:first-child { grid-column: 1; grid-row: 1; }
-  #task-list td:nth-child(2), #task-list td:nth-child(3), #task-list td:nth-child(6) { grid-column: 2 / 4; }
-  #task-list td:nth-child(4) { grid-column: 2; }
-  #task-list td:nth-child(5) { grid-column: 3; }
+  #task-list td { border: 0; padding: 0; min-width: 0; font-size: 11px; line-height: 1.4; }
+  #task-list td:first-child { position: absolute; left: 12px; top: 11px; }
+  #task-list td:first-child input { width: 16px; height: 16px; margin: 0; }
+  #task-list td:nth-child(3), #task-list td:nth-child(5) { display: contents; }
+
+  #task-list td:nth-child(2) { order: 1; flex: 1 1 0; }
+  #task-list td:nth-child(2) .file-meta { display: none; }
   #task-list .task-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     max-width: 100%;
+    margin: 0;
     white-space: normal;
+    overflow: hidden;
     overflow-wrap: anywhere;
-    text-overflow: unset;
-    line-height: 1.6;
+    font-size: 13px;
+    line-height: 1.35;
   }
+  #task-list .badge { order: 2; flex: none; align-self: flex-start; padding: 2px 6px; line-height: 1.4; }
+
+  #task-list .progress { order: 3; flex: 1 0 100%; min-width: 0; height: 4px; margin: 0; }
+  #task-list td:nth-child(3) > span:first-child { order: 4; font-weight: 600; color: var(--text); }
+  #task-list td:nth-child(3) > .file-meta { order: 5; font-size: 11px; }
+  #task-list td:nth-child(4) { order: 6; color: var(--accent); }
+  #task-list td:nth-child(4)::before { content: "↓ "; }
+  #task-list td:nth-child(4) br, #task-list td:nth-child(4) .file-meta, #task-list td.idle { display: none; }
+  /* 已完成：隐藏进度条与百分比，进度条保留为零高度换行符 */
+  #task-list tr[data-status="complete"] .progress { height: 0; margin-top: -6px; visibility: hidden; }
+  #task-list tr[data-status="complete"] td:nth-child(3) > span:first-child { display: none; }
+
+  #task-list td:nth-child(6) { order: 7; margin-left: auto; }
   #task-list .row-actions { justify-content: flex-end; }
+  #task-list .row-actions button { padding: 3px 9px; font-size: 11px; border-radius: 7px; }
+  #task-list td:nth-child(5) > .file-meta { order: 8; flex: 1 0 100%; color: var(--danger); font-size: 11px; }
 }
 @media(max-width:760px){.top-actions .node-picker{width:min(43vw,185px);height:38px;padding-left:12px;padding-right:28px;font-size:11px}}
