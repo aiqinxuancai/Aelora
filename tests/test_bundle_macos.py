@@ -3,6 +3,7 @@
 Real Mach-O editing and execution are additionally tested on both macOS CI runners.
 """
 from pathlib import Path
+import json
 import runpy
 import subprocess
 import sys
@@ -12,12 +13,15 @@ from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/bundle-macos.py'
+sys.path.insert(0, str(SCRIPT.parent))
+
+from macos_macho import minimum_macos
 
 
 class BundleTests(unittest.TestCase):
     def exercise(self, fail_edit=False):
         with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
+            root = Path(folder).resolve()
             prefix = root / 'brew'
             source = prefix / 'bin/aria2c'
             crypto = prefix / 'lib/libcrypto.3.dylib'
@@ -37,7 +41,10 @@ class BundleTests(unittest.TestCase):
                 if args[:2] == ('brew', 'info'):
                     return '{}'
                 if args[:2] == ('otool', '-l'):
-                    return 'cmd LC_RPATH\ncmdsize 48\npath /opt/homebrew/lib (offset 12)'
+                    return (
+                        'cmd LC_RPATH\ncmdsize 48\npath /opt/homebrew/lib (offset 12)\n'
+                        'cmd LC_BUILD_VERSION\ncmdsize 32\nplatform 1\nminos 15.2\nsdk 15.5\n'
+                    )
                 if args[:2] == ('otool', '-L'):
                     path = Path(args[2])
                     deps = dependencies.get(path, ['@loader_path/libcrypto.3.dylib'])
@@ -76,12 +83,27 @@ class BundleTests(unittest.TestCase):
                     self.assertGreater(calls.index(sign), last_edit)
                     self.assertGreater(calls.index(verify), calls.index(sign))
             self.assertEqual(calls[-1], [str(destination / 'aria2c'), '--version'])
+            manifest = json.loads((destination / 'bundle-manifest.json').read_text(encoding='utf-8'))
+            self.assertEqual(manifest['minimum_macos'], '15.2')
+            self.assertEqual({item['name'] for item in manifest['files']}, {source.name, crypto.name, ssh.name})
+            self.assertEqual({item['minimum_macos'] for item in manifest['files']}, {'15.2'})
 
     def test_edit_before_resign_and_verify(self):
         self.exercise()
 
     def test_edit_failure_aborts_bundle(self):
         self.exercise(fail_edit=True)
+
+    def test_minimum_macos_uses_latest_slice_with_numeric_sort(self):
+        commands = (
+            'cmd LC_VERSION_MIN_MACOSX\ncmdsize 16\nversion 15.10\nsdk 15.11\n'
+            'cmd LC_BUILD_VERSION\ncmdsize 32\nplatform MACOS\nminos 15.2\nsdk 15.5\n'
+        )
+        with patch('subprocess.check_output', return_value=commands):
+            self.assertEqual(minimum_macos(Path('universal')), '15.10')
+        with patch('subprocess.check_output', return_value='cmd LC_RPATH\n'):
+            with self.assertRaisesRegex(RuntimeError, 'Missing macOS deployment target'):
+                minimum_macos(Path('invalid'))
 
 
 if __name__ == '__main__':

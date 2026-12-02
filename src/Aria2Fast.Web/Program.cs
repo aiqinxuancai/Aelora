@@ -15,27 +15,40 @@ if (OperatingSystem.IsWindows() && (Console.IsOutputRedirected || Console.IsErro
     catch (IOException) { }
 }
 
-var autoStart = args.Any(a => a.Equals("--autostart", StringComparison.OrdinalIgnoreCase));
-var hostArgs = args.Where(a => !a.Equals("--autostart", StringComparison.OrdinalIgnoreCase)).ToArray();
-var contentRoot = Directory.Exists(Path.Combine(AppContext.BaseDirectory, "wwwroot")) ? AppContext.BaseDirectory : null;
-var bootstrap = new ConfigurationBuilder()
-    .SetBasePath(contentRoot ?? Directory.GetCurrentDirectory())
-    .AddJsonFile("appsettings.json", optional: true)
-    .AddEnvironmentVariables()
-    .AddEnvironmentVariables(prefix: "ASPNETCORE_")
-    .AddCommandLine(hostArgs)
-    .Build();
-
-var configuredDataDir = bootstrap["ARIA2FAST_DATA_DIR"];
-var dataDirectory = Path.GetFullPath(string.IsNullOrWhiteSpace(configuredDataDir) ? Path.Combine(AppContext.BaseDirectory, "data") : configuredDataDir);
-var configuredUrls = string.IsNullOrWhiteSpace(bootstrap["urls"]) ? null : bootstrap["urls"];
-var desktopMode = DesktopService.IsDesktop(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS(),
-    bootstrap["DOTNET_RUNNING_IN_CONTAINER"], bootstrap["DOTNET_RUNNING_IN_CONTAINERS"], bootstrap["ARIA2FAST_DESKTOP"], File.Exists("/.dockerenv"));
-var launchContext = new DesktopLaunchContext(configuredUrls, autoStart, !string.IsNullOrWhiteSpace(configuredDataDir));
+var mac = OperatingSystem.IsMacOS();
+var autoStart = args.Contains("--autostart", StringComparer.OrdinalIgnoreCase);
+var server = mac && args.Contains(MacDesktopLauncher.ServerArgument, StringComparer.OrdinalIgnoreCase);
+var explicitLauncher = mac && args.Contains(MacDesktopLauncher.LauncherArgument, StringComparer.OrdinalIgnoreCase);
+var detached = server && args.Contains(MacDesktopLauncher.ChildArgument, StringComparer.OrdinalIgnoreCase);
+var hostArgs = args.Where(arg => !arg.Equals("--autostart", StringComparison.OrdinalIgnoreCase) &&
+    (!mac || !IsMacLaunchArgument(arg))).ToArray();
+var desktopMode = DesktopService.IsDesktop(OperatingSystem.IsWindows() || mac,
+    Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER"), Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINERS"),
+    Environment.GetEnvironmentVariable("ARIA2FAST_DESKTOP"), File.Exists("/.dockerenv"));
+string? dataDirectory = null;
 
 try
 {
-    var (instanceLock, existing) = await InstanceLock.AcquireOrWaitAsync(dataDirectory, TimeSpan.FromSeconds(8));
+    var paths = new AppPaths();
+    dataDirectory = paths.DataDirectory;
+    var hostOptions = new WebApplicationOptions { Args = hostArgs, ContentRootPath = paths.ContentRoot };
+    var firstBuilder = WebApplication.CreateBuilder(hostOptions);
+    var configuration = firstBuilder.Configuration;
+
+    var configuredDataDir = configuration["ARIA2FAST_DATA_DIR"];
+    paths = paths.WithDataDirectory(configuredDataDir);
+    dataDirectory = paths.DataDirectory;
+    var configuredUrls = string.IsNullOrWhiteSpace(configuration["urls"]) ? null : configuration["urls"];
+    desktopMode = DesktopService.IsDesktop(OperatingSystem.IsWindows() || mac,
+        configuration["DOTNET_RUNNING_IN_CONTAINER"], configuration["DOTNET_RUNNING_IN_CONTAINERS"], configuration["ARIA2FAST_DESKTOP"], File.Exists("/.dockerenv"));
+    var launchContext = new DesktopLaunchContext(configuredUrls, autoStart, !string.IsNullOrWhiteSpace(configuredDataDir));
+
+    if (mac && desktopMode && !autoStart && !server && (paths.IsMacBundle || explicitLauncher))
+        return MacDesktopLauncher.Run(paths, hostArgs);
+
+    if (detached) MacShell.DetachFromLauncher();
+
+    var (instanceLock, existing) = InstanceLock.AcquireOrWaitAsync(dataDirectory, TimeSpan.FromSeconds(8)).GetAwaiter().GetResult();
     if (instanceLock is null)
     {
         if (existing is not null)
@@ -54,24 +67,60 @@ try
         }
         var busyMessage = $"数据目录正在被另一个 Aria2Fast Web 进程使用：{dataDirectory}";
         Console.Error.WriteLine(busyMessage);
-        if (desktopMode && OperatingSystem.IsWindows()) WindowsShell.ShowErrorBox("Aria2Fast Web 已在运行", busyMessage);
+        if (detached) MacDesktopLauncher.ReportChildFailure(busyMessage);
+        if (ShowStartupDialogs(desktopMode, detached))
+            DesktopDialogs.ShowError("Aria2Fast Web 已在运行", busyMessage);
         return 1;
     }
 
     using var heldLock = instanceLock;
+    if (mac && desktopMode)
+    {
+        return MacTrayService.Run(async (tray, ct) =>
+        {
+            try { return await RunWebHostAsync(firstBuilder, hostOptions, paths, launchContext, heldLock, tray, ct); }
+            finally { heldLock.Dispose(); }
+        });
+    }
+    return RunWebHostAsync(firstBuilder, hostOptions, paths, launchContext, heldLock, null, CancellationToken.None).GetAwaiter().GetResult();
+}
+catch (Exception ex)
+{
+    var logPath = WriteStartupErrorLog(dataDirectory, ex);
+    Console.Error.WriteLine(ex);
+    if (detached) MacDesktopLauncher.ReportChildFailure(ex.Message);
+    if (ShowStartupDialogs(desktopMode, detached))
+    {
+        var details = logPath is null ? "" : $"\n\n详细日志：\n{logPath}";
+        DesktopDialogs.ShowError("Aria2Fast Web 启动失败", $"无法启动 Aria2Fast Web：\n\n{ex.Message}{details}");
+    }
+    return 1;
+}
+
+static bool IsMacLaunchArgument(string arg) =>
+    arg.Equals(MacDesktopLauncher.ServerArgument, StringComparison.OrdinalIgnoreCase) ||
+    arg.Equals(MacDesktopLauncher.LauncherArgument, StringComparison.OrdinalIgnoreCase) ||
+    arg.Equals(MacDesktopLauncher.ChildArgument, StringComparison.OrdinalIgnoreCase) ||
+    arg.StartsWith("-psn_", StringComparison.Ordinal);
+
+static bool ShowStartupDialogs(bool desktopMode, bool detached) =>
+    desktopMode && !detached && (OperatingSystem.IsWindows() || !DesktopDialogs.HasTerminal);
+
+static async Task<int> RunWebHostAsync(WebApplicationBuilder firstBuilder, WebApplicationOptions hostOptions,
+    AppPaths paths, DesktopLaunchContext launchContext, InstanceLock heldLock, MacTrayService? macTray, CancellationToken ct)
+{
     string? retryUrls = null;
     for (var portAttempt = 0; ; portAttempt++)
     {
-        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
-        {
-            Args = hostArgs,
-            ContentRootPath = contentRoot
-        });
+        var builder = portAttempt == 0 ? firstBuilder : WebApplication.CreateBuilder(hostOptions);
         if (string.IsNullOrWhiteSpace(builder.Configuration["urls"])) builder.WebHost.UseUrls("http://0.0.0.0:8080");
         if (retryUrls is not null) builder.WebHost.UseUrls(retryUrls);
+        builder.Services.AddSingleton(paths);
         builder.Services.AddSingleton(launchContext);
         builder.Services.AddSingleton(heldLock);
+        if (macTray is not null) builder.Services.AddSingleton(macTray);
         builder.Services.AddSingleton<DesktopService>();
+        builder.Services.AddSingleton<DesktopMenuService>();
         builder.Services.AddHostedService<WindowsTrayService>();
         builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 24 * 1024 * 1024);
         builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
@@ -117,8 +166,7 @@ try
         builder.Services.AddSingleton<BackgroundWorker>();
         builder.Services.AddHostedService(p => p.GetRequiredService<BackgroundWorker>());
         builder.Services.AddMemoryCache();
-        var data = Path.GetFullPath(builder.Configuration["ARIA2FAST_DATA_DIR"] ?? Path.Combine(AppContext.BaseDirectory, "data"));
-        builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(data, "keys"))).SetApplicationName("Aria2Fast.Web");
+        builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(paths.DataDirectory, "keys"))).SetApplicationName("Aria2Fast.Web");
         builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
         {
             o.Cookie.Name = "aria2fast.session";
@@ -182,10 +230,18 @@ try
         api.MapLibrary();
         app.Map("/api/{**path}", () => Results.NotFound(new { error = "接口不存在" }));
         app.MapFallbackToFile("index.html");
-        app.Lifetime.ApplicationStarted.Register(() => app.Services.GetRequiredService<DesktopService>().Started(app.Urls));
+        app.Lifetime.ApplicationStarted.Register(() =>
+        {
+            app.Services.GetRequiredService<DesktopService>().Started(app.Urls);
+            if (macTray is not null) macTray.Attach(app.Services.GetRequiredService<DesktopMenuService>());
+        });
         try
         {
-            await app.RunAsync();
+            await app.RunAsync(ct);
+            return 0;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
             return 0;
         }
         catch (Exception error) when (ListenPorts.InUse(error) && portAttempt < 99 && !builder.Configuration.GetSection("Kestrel:Endpoints").GetChildren().Any())
@@ -195,22 +251,13 @@ try
         }
     }
 }
-catch (Exception ex)
-{
-    var logPath = WriteStartupErrorLog(dataDirectory, ex);
-    Console.Error.WriteLine(ex);
-    if (desktopMode && OperatingSystem.IsWindows())
-    {
-        var details = logPath is null ? "" : $"\n\n详细日志：\n{logPath}";
-        WindowsShell.ShowErrorBox("Aria2Fast Web 启动失败", $"无法启动 Aria2Fast Web：\n\n{ex.Message}{details}");
-    }
-    return 1;
-}
 
-static string? WriteStartupErrorLog(string dataDirectory, Exception error)
+static string? WriteStartupErrorLog(string? dataDirectory, Exception error)
 {
     var content = $"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}]\r\n{error}\r\n\r\n";
-    foreach (var candidate in new[] { Path.Combine(dataDirectory, "desktop-error.log"), Path.Combine(Path.GetTempPath(), "Aria2Fast.Web-error.log") })
+    var fallback = Path.Combine(Path.GetTempPath(), "Aria2Fast.Web-error.log");
+    var candidates = dataDirectory is null ? new[] { fallback } : new[] { Path.Combine(dataDirectory, "desktop-error.log"), fallback };
+    foreach (var candidate in candidates)
     {
         try
         {

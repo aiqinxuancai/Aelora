@@ -19,7 +19,7 @@ public sealed class LocalAriaService(StateStore store, ILogger<LocalAriaService>
         await gate.WaitAsync(ct);
         try
         {
-            await StopAsync(ct);
+            await StopCore(ct);
             AppliedStartupOptions = null;
             var state = store.Read();
             var settings = state.Settings;
@@ -29,7 +29,7 @@ public sealed class LocalAriaService(StateStore store, ILogger<LocalAriaService>
             var executable = settings.Aria2Executable;
             if (string.IsNullOrWhiteSpace(executable))
             {
-                var bundled = Path.Combine(AppContext.BaseDirectory, "aria2", OperatingSystem.IsWindows() ? "aria2c.exe" : "aria2c");
+                var bundled = store.Paths.BundledAria2;
                 executable = File.Exists(bundled) ? bundled : "aria2c";
             }
             var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
@@ -120,6 +120,20 @@ public sealed class LocalAriaService(StateStore store, ILogger<LocalAriaService>
     }
 
     public async Task StopAsync(CancellationToken ct)
+    {
+        if (!OperatingSystem.IsMacOS())
+        {
+            await StopCore(ct);
+            return;
+        }
+
+        // A menu-bar restart and logout can arrive in the same AppKit session.
+        await gate.WaitAsync(ct);
+        try { await StopCore(ct); }
+        finally { gate.Release(); }
+    }
+
+    private async Task StopCore(CancellationToken ct)
     {
         if (Running)
         {

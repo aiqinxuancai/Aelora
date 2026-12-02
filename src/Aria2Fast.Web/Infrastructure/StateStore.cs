@@ -15,11 +15,12 @@ public sealed class StateStore
     private readonly object gate = new();
     private readonly string file;
     private AppState state;
-    public string DataDirectory { get; }
+    public AppPaths Paths { get; }
+    public string DataDirectory => Paths.DataDirectory;
 
-    public StateStore(IConfiguration configuration)
+    public StateStore(IConfiguration configuration, AppPaths? paths = null)
     {
-        DataDirectory = Path.GetFullPath(configuration["ARIA2FAST_DATA_DIR"] ?? Path.Combine(AppContext.BaseDirectory, "data"));
+        Paths = paths ?? new AppPaths().WithDataDirectory(configuration["ARIA2FAST_DATA_DIR"]);
         Directory.CreateDirectory(DataDirectory);
         file = Path.Combine(DataDirectory, "state.json");
         // Fail visibly on corrupt data rather than overwrite subscriptions or credentials.

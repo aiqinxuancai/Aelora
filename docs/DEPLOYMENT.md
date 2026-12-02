@@ -44,19 +44,20 @@
 
 ## Windows / macOS 发行包
 
-从 [Releases](https://github.com/aiqinxuancai/Aria2Fast.Web/releases) 下载对应平台的压缩包，解压到可写目录：
+从 [Releases](https://github.com/aiqinxuancai/Aria2Fast.Web/releases) 下载对应平台的发行包：
 
-- Windows：`Aria2Fast.Web-win-x64.zip`，直接双击 `Aria2Fast.Web.exe`（无黑框，常驻系统托盘）
-- macOS Intel：`Aria2Fast.Web-osx-x64.tar.gz`
-- macOS Apple Silicon：`Aria2Fast.Web-osx-arm64.tar.gz`
+- Windows 使用 `Aria2Fast.Web-win-x64.zip`。解压到可写目录后双击 `Aria2Fast.Web.exe`，程序常驻系统托盘。
+- macOS Intel 使用 `Aria2Fast.Web-osx-x64.dmg`，Apple Silicon 使用 `Aria2Fast.Web-osx-arm64.dmg`。最低要求至少为 macOS 15，以当期发行说明中对应架构的实测产物下限为准。
 
-macOS 运行 `Start.command`，或在终端执行 `./Aria2Fast.Web`。
+打开 DMG 后，将 Aria2Fast Web 拖到「应用程序」，弹出镜像，再双击已安装的应用。使用 ad-hoc 签名的版本如果在首次打开时被阻止，请先对照 Release 的 `SHA256SUMS.txt` 检查包的校验和，然后在「系统设置 → 隐私与安全性」点「仍要打开」。发行包自带 .NET 和 aria2，macOS 也包含所需动态库。
 
-发行包自带 .NET 运行时和 aria2，macOS 包也包含所需动态库，无需安装 Homebrew。目前 macOS 版本没有 Apple Developer 签名或公证，首次启动可能需要在「系统设置 → 隐私与安全性」中允许。Windows 版关闭浏览器后继续驻留系统托盘，可通过托盘右键菜单或设置中心安全退出；升级时先退出程序，覆盖程序文件并保留 `data` 目录即可。macOS 终端启动时关闭终端窗口会停止服务。
+关闭浏览器后，Windows 通过系统托盘、macOS 通过菜单栏继续运行，也可再次双击打开界面。升级前先安全退出程序。Windows 替换程序文件并保留 `data`。macOS 替换「应用程序」中的应用，默认数据仍在 `~/Library/Application Support/Aria2Fast.Web`，下载在其下的 `downloads`。可以从设置中心或菜单栏打开这两个目录。
 
-默认数据目录是程序目录下的 `data`，可用 `ARIA2FAST_DATA_DIR` 指定固定位置。默认无需密码，可在设置中心设置访问密码。
+旧 macOS 平铺版迁移时，退出旧程序，再把解压目录中 `data/` 的内容复制到新数据目录，或使用 `ARIA2FAST_DATA_DIR` 指向旧目录。迁移或移动应用后，如果之前开了自启，请在新应用的设置中心关闭再开启一次，以更新启动路径。其他部署也可以使用数据目录变量指定固定位置。
 
-开机自启、桌面快捷方式和端口占用处理见 [桌面集成](DESKTOP.md)。
+仍在使用已核验的旧发行包时，可在终端运行 `xattr -dr com.apple.quarantine "<解压目录>"` 清除包内各文件的隔离标记，并建议将程序放到 `~/Applications`，以便登录项运行。
+
+默认无需密码，可在设置中心设置。开机自启、桌面快捷方式和端口占用处理见 [桌面集成](DESKTOP.md)。
 
 ## 公网访问与安全
 

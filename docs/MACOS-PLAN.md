@@ -1,6 +1,6 @@
 # macOS 桌面体验改进计划
 
-> **状态（2026-12-02）**：规划中，尚未开始实施。macOS 发行包从未在真机运行过（见 [FEATURES.md](FEATURES.md) 与 [TESTING.md](TESTING.md)），本文中标注「待真机验证」的判断都需要在 Mac 上确认。
+> **状态（2026-12-02）**：已实现 DMG 安装、后台启动、菜单栏和凭据驱动的公证流程。最终发布选择为仅提供两种架构的 DMG，系统下限按各架构产物测量，默认下载目录保留在数据目录内。下面保留原始问题记录和阶段划分，发布操作见 [桌面集成](DESKTOP.md)，实测范围见 [测试记录](TESTING.md)。
 
 ## 目标
 
@@ -61,12 +61,14 @@ Aria2Fast Web.app/
   Contents/
     Info.plist
     MacOS/
-      Aria2Fast.Web            ← 单文件主程序（CFBundleExecutable）
+      Aria2Fast.Web            ← 主程序（CFBundleExecutable），同目录可含 .NET 原生文件
     Helpers/
-      aria2/aria2c, *.dylib    ← bundle-macos.py 原样输出，@loader_path 无需改
-      aria2/licenses/ …
+      aria2c
+    Frameworks/
+      *.dylib                ← aria2 动态依赖
     Resources/
       AppIcon.icns
+      aria2/licenses/ …
       wwwroot/
       appsettings.json
       LICENSE.txt, THIRD-PARTY-NOTICES.md, README.md
@@ -75,10 +77,10 @@ Aria2Fast Web.app/
 - `Contents/MacOS` 里只放可执行代码，资源放在 `Resources`，这样 `codesign` 才能干净地封装整个 bundle（以后公证也要求这样）。
 - `AppPaths` 检测到 `BaseDirectory` 形如 `*.app/Contents/MacOS/` 时：
   - `ContentRoot` = `../Resources`；
-  - `BundledAria2` = `../Helpers/aria2/aria2c`；
+  - `BundledAria2` = `../Helpers/aria2c`，aria2 主程序的动态加载路径指向 `../Frameworks`；
   - 默认 `DataDirectory` = `~/Library/Application Support/Aria2Fast.Web`（bundle 内不可写，写入还会破坏签名；`ARIA2FAST_DATA_DIR` 仍然优先）。
-  - 默认下载目录仍为 `数据目录/downloads`，具体见下方「待确认」第 5 条。
-- 平铺的 tar.gz 布局（以及 Windows）行为不变。
+  - 默认下载目录为 `数据目录/downloads`。
+- 旧版平铺布局与 Windows 启动方式继续兼容。新版 macOS Release 发布 DMG，CI 保留平铺产物用于回归。
 
 #### 启动器 / 服务进程分离（解决 P3、P5）
 
@@ -94,7 +96,7 @@ Aria2Fast Web.app/
 
 #### 设置页调整
 
-- 在 bundle 中运行时，**隐藏**「创建桌面快捷方式」，改为提示「把 Aria2Fast Web 拖到『应用程序』或 Dock」。`DesktopService.Status()` 新增 `bundle` 字段，前端据此切换界面。tar.gz 布局保留现有的启动器 `.app`，但同样改用 `--server` 参数，以修复 P3。
+- 在 bundle 中运行时，**隐藏**「创建桌面快捷方式」，改为提示「把 Aria2Fast Web 拖到『应用程序』或 Dock」。macOS 的 `DesktopService.Status()` 增加 `bundle` 和 `platform` 字段。旧平铺版新建的快捷方式使用 `--desktop-launcher`，由启动器派生后台进程。
 - 数据目录说明里显示新位置。
 
 #### 图标
@@ -123,13 +125,13 @@ Aria2Fast Web.app/
 
 #### 旧版数据迁移
 
-旧 tar.gz 用户的数据在解压目录的 `data/` 下。新版不自动搜索旧数据，文档里说明两种做法：把旧 `data/` 的内容复制到 `~/Library/Application Support/Aria2Fast.Web`，或设置 `ARIA2FAST_DATA_DIR`。（macOS 版此前没有在真机上验证过，预计实际用户很少。）
+旧 tar.gz 用户的数据在解压目录的 `data/` 下。可把旧目录的内容复制到 `~/Library/Application Support/Aria2Fast.Web`，或设置 `ARIA2FAST_DATA_DIR`。旧版已开启自启时，在新应用的设置中心关闭再开启一次，以更新启动路径。
 
 ### Phase 2：菜单栏图标（解决 P8）
 
 在服务进程中通过 Objective-C 运行时的 P/Invoke（`objc_getClass`、`sel_registerName`、`objc_msgSend`）创建 `NSStatusItem`。菜单与 Windows 托盘对齐：打开界面、复制访问地址、打开下载/数据目录、开机自启开关、重启本地 Aria2、退出。
 
-- AppKit 必须在主线程运行：macOS 桌面模式下，Web 主机移到后台线程运行，主线程运行 `NSApplication`（激活策略设为 `Accessory`）；Web 主机停止时调用 `[NSApp terminate:]`，从菜单退出时调用 `StopApplication`。
+- AppKit 在原始主线程运行，Web 主机在后台线程运行。菜单退出先调用 `StopApplication`，主机完成关闭和数据清理后再退出 AppKit。Finder 可把重复打开事件交给运行中的 AppKit 进程。
 - 把 `WindowsTrayService` 中与平台无关的菜单逻辑（菜单项、执行动作）抽出来，两个平台共用。
 - 开机自启可以考虑改用 `SMAppService`（macOS 13+），这样会以「Aria2Fast Web」的名字出现在「登录项」中。需要先确认 ad-hoc 签名下能否使用，不能用就保留 LaunchAgent。
 - 风险：objc 互操作容易出错，又没法在本机调试，完全依赖真机反复验证，工作量明显大于前两个阶段。
@@ -146,21 +148,20 @@ Aria2Fast Web.app/
 每个阶段发布前，至少在一台 Apple Silicon 设备上完成以下检查（如有条件，Intel 也做一遍）：
 
 - [ ] 从浏览器下载 → 首次打开要放行几次、出现了哪些提示
-- [ ] 本地 aria2 能正常启动，并完成真实下载
-- [ ] 关闭浏览器后再次双击，能打开界面，且只有一个实例
+- [x] 本地 aria2 能正常启动，并完成真实下载（Apple Silicon）
+- [x] 普通 LaunchServices 请求能再次打开界面，且只有一个实例（Apple Silicon、Rosetta）
 - [ ] 开机自启：登录后在后台运行，不弹浏览器；关闭自启后不再启动
-- [ ] 从设置页（Phase 2 起也包括菜单栏）退出后，aria2 会话已保存
-- [ ] 升级：替换 `.app` 后数据保留
+- [x] 从设置页退出后保存 aria2 会话，并在下次启动恢复（Apple Silicon）
+- [ ] 通过菜单栏手动退出后检查会话保存
+- [x] 升级：替换 `.app` 后数据保留（Apple Silicon）
 - [ ] 下载目录设在 `~/Downloads` 时，TCC 授权提示的名称正确，授权后能正常写入
 - [ ] 开启系统防火墙时，监听 `0.0.0.0` 的提示是否正常
-- [ ] 设置页一键下载的 ffmpeg 能运行（目前未验证）
+- [x] 设置页一键下载的 ffmpeg 和 ffprobe 能运行（Apple Silicon）
 - [ ] 用旧版本系统（如 macOS 14）启动，确认最低版本限制是否和预期一致
 
-## 待确认
+## 发布决定
 
-1. **是否有 Mac 真机？** 有哪些系统版本和芯片？Phase 1 之后的每一步都依赖真机验证，只靠 CI 只能覆盖「能启动」这一层。
-2. **是否购买 Apple Developer（99 美元/年）？** 决定 Phase 3 是否实施；不购买时，首次运行必然会有一次手动放行。
-3. **发布形态**：只提供 dmg，还是同时保留 tar.gz（给命令行或无头场景，比如把 Mac mini 当下载机）？建议两者都保留。
-4. **最低支持的 macOS 版本**：如果 Phase 0 确认 aria2 要求 macOS 15，是接受这个限制，还是改为在 CI 中从源码编译 aria2 并指定 `MACOSX_DEPLOYMENT_TARGET` 来支持更旧的系统（打包时间会明显变长）？
-5. **默认下载目录**：保持 `数据目录/downloads`（在 `~/Library` 里，用户不容易找到），还是改为 `~/Downloads/Aria2Fast`（更直观，但首次写入会触发 TCC 授权提示）？
-6. **图标源文件**：需要一张 1024×1024 的正方形图标。
+- 在 Apple Silicon 上验证实际运行。单独记录 Intel 真机、最低支持版本实机和 Developer ID 公证结果。
+- 两个架构各发布一份 DMG。沿用 Homebrew 依赖，系统要求取该架构产物及 .NET 10 官方支持下限中的最高值。
+- 默认下载目录保留为 `数据目录/downloads`。菜单栏和设置中心均可在 Finder 中打开目录。
+- 开机自启使用现有的用户 LaunchAgent。保留 Developer ID 签名和公证的自动分支，凭据留空时使用 ad-hoc 签名。

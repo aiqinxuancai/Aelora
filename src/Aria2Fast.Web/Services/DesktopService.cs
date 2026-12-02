@@ -7,7 +7,8 @@ namespace Aria2Fast.Web.Services;
 
 public sealed record DesktopLaunchContext(string? ConfiguredUrls, bool AutoStart, bool CustomDataDirectory);
 
-public sealed class DesktopService(IConfiguration config, StateStore store, DesktopLaunchContext launch, IHostApplicationLifetime lifetime, InstanceLock instanceLock)
+public sealed class DesktopService(IConfiguration config, StateStore store, DesktopLaunchContext launch, IHostApplicationLifetime lifetime,
+    InstanceLock instanceLock, MacTrayService? macTray = null)
 {
     private const string Label = "com.aria2fast.web";
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -24,22 +25,24 @@ public sealed class DesktopService(IConfiguration config, StateStore store, Desk
     public event Action<string>? UrlReady;
     private string Agent => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "LaunchAgents", Label + ".plist");
 
-    public object Status() => new
+    public object Status()
     {
-        available = Available,
-        autoStart = Available && IsAutoStartEnabled(),
-        url = BrowserUrl,
-        tray = Available && OperatingSystem.IsWindows(),
-        dataDirectory = Available ? store.DataDirectory : null,
-        downloadDirectory = Available ? store.Read().Settings.DownloadDirectory : null
-    };
+        var available = Available;
+        var autoStart = available && IsAutoStartEnabled();
+        var url = BrowserUrl;
+        var tray = available && (OperatingSystem.IsWindows() || macTray?.Available == true);
+        var dataDirectory = available ? store.DataDirectory : null;
+        var downloadDirectory = available ? store.Read().Settings.DownloadDirectory : null;
+        if (OperatingSystem.IsMacOS())
+            return new { available, autoStart, url, tray, dataDirectory, downloadDirectory, platform = "macos", bundle = store.Paths.IsMacBundle };
+        return new { available, autoStart, url, tray, dataDirectory, downloadDirectory };
+    }
 
     public void Started(IEnumerable<string> addresses)
     {
         BrowserUrl = LocalUrl(addresses);
         if (BrowserUrl is null) return;
-        // On Windows, autostart stays silently in the system tray so OS login is not interrupted.
-        var shouldOpen = Available && !(OperatingSystem.IsWindows() && launch.AutoStart);
+        var shouldOpen = Available && !launch.AutoStart;
         instanceLock.Publish(BrowserUrl, openedBrowser: shouldOpen);
         UrlReady?.Invoke(BrowserUrl);
         if (!shouldOpen) return;
@@ -116,7 +119,8 @@ public sealed class DesktopService(IConfiguration config, StateStore store, Desk
         var args = new List<string> { process };
         if (Path.GetFileNameWithoutExtension(process).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
             args.Add(Path.Combine(AppContext.BaseDirectory, "Aria2Fast.Web.dll"));
-        if (autoStart) args.Add("--autostart");
+        if (autoStart) args.AddRange([MacDesktopLauncher.ServerArgument, "--autostart"]);
+        else args.Add(MacDesktopLauncher.LauncherArgument);
         if (!string.IsNullOrWhiteSpace(launch.ConfiguredUrls)) args.AddRange(["--urls", launch.ConfiguredUrls]);
         if (launch.CustomDataDirectory) args.AddRange(["--ARIA2FAST_DATA_DIR", store.DataDirectory]);
         return args.ToArray();
@@ -164,6 +168,7 @@ public sealed class DesktopService(IConfiguration config, StateStore store, Desk
     public Task<string> CreateShortcut(CancellationToken ct)
     {
         RequireDesktop();
+        if (store.Paths.IsMacBundle) throw new ArgumentException("可将 Aria2Fast Web 添加到 Dock");
         var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         if (string.IsNullOrWhiteSpace(desktop) || !Directory.Exists(desktop)) throw new InvalidOperationException("找不到当前用户的桌面目录");
         if (OperatingSystem.IsWindows())
@@ -192,8 +197,8 @@ public sealed class DesktopService(IConfiguration config, StateStore store, Desk
             File.WriteAllText(Path.Combine(contents, "Info.plist"), plist.ToString());
             var launcher = Path.Combine(contents, "MacOS", "launch");
             static string Sh(string value) => "'" + value.Replace("'", "'\"'\"'") + "'";
-            File.WriteAllText(launcher, "#!/bin/sh\ncd " + Sh(AppContext.BaseDirectory) + " || exit 1\nexec " + string.Join(" ", MacLaunchArguments(autoStart: false).Select(Sh)) +
-                " >> " + Sh(Path.Combine(store.DataDirectory, "desktop.log")) + " 2>&1\n");
+            var command = string.Join(" ", MacLaunchArguments(autoStart: false).Select(Sh));
+            File.WriteAllText(launcher, "#!/bin/sh\ncd " + Sh(AppContext.BaseDirectory) + " || exit 1\nexec " + command + "\n");
             File.SetUnixFileMode(launcher, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             return Task.FromResult(path);
         }

@@ -1,5 +1,14 @@
 # 实际测试记录
 
+## 2026-12-02 macOS DMG 与桌面启动
+
+- Apple Silicon macOS 27.2 上构建 ad-hoc 签名的 arm64 DMG。该机的 Homebrew aria2 及依赖的 Mach-O 下限为 macOS 27.0，CI 会按架构重新测量。
+- `python3 tests/macos_app.py <app> <dmg>` 通过。验证镜像挂载、应用签名、启动器退出后后台留存、并发启动只有一个实例、普通 LaunchServices 二次打开、菜单栏就绪、内置 aria2 实际下载、静默自启、在隔离的用户目录注册与移除 LaunchAgent、退出保存会话，以及替换应用后恢复暂停任务。
+- 用独立测试登录项通过 `launchctl bootstrap` 在实际 GUI 会话中验证静默启动、菜单栏以及移除后清理运行记录。Rosetta 下通过 x64 自包含应用启动、菜单栏、再次打开与退出。
+- Windows x64 自包含 GUI 产物交叉构建通过，容器环境标志下桌面集成禁用。Release 构建、118 项 .NET 测试、3 项打包单测、平铺版端口重试、真实 aria2 集成和下载会话测试均通过。
+- macOS arm64 设置页触发 ffmpeg 一键下载后，实际安装的 ffmpeg 与 ffprobe 9.1 均可运行。浏览器桌面设置专项在 Windows 模拟、macOS DMG、旧平铺版和无桌面模式通过。浏览器全量在 390px 设置页报横向溢出，使用同一环境在修改前的提交复现。
+- 待验收：实际注销再登录、浏览器下载后的首次安全放行、TCC 与防火墙交互、Intel 真机、最低系统版本实机、Docker 镜像和凭据驱动的正式公证。当前 ad-hoc 应用已通过本地代码签名校验，Gatekeeper 评估要求用户放行。
+
 ## 2026-12-01 自动下载 ffmpeg、资源搜索来源标签位置
 
 - 设置页「转码」新增「下载 ffmpeg」：Windows 用 gyan.dev release essentials（ffmpeg.org 链接的版本），优先从 gyan 的 GitHub 发布下载，失败时改从 gyan.dev；Linux / macOS（x64、arm64）用 ffmpeg.martin-riedl.de 的静态构建。都按公布的 SHA256 校验后保存到数据目录的 `ffmpeg` 文件夹；未填写「ffmpeg 位置」时优先使用。资源搜索的来源标签从标题前移到第二行开头，标题左对齐。
@@ -158,4 +167,4 @@
 
 本机生成的报告保存在 artifacts/real-download-results.json、artifacts/real-browser-results.json、artifacts/live-mikan-results.json，截图在 artifacts/screenshots/。artifacts 不纳入源码版本管理；Actions 会上传相应测试证据。
 
-Windows 自包含发布及启动已通过。Docker/macOS 未在本机运行，GitHub Actions 未远程执行，GHCR/Release 未实际发布。手机验证使用 Chromium 模拟器，未使用实体 iOS/Android。未验证公网 BT/FTP、真实付费 AI、TMDB/Tavily、OSS 或 PushDeer 服务凭据端到端调用。测试通过范围不等同于这些外部环境已获验证。
+Windows 自包含发布及启动已有测试记录。macOS 真机验证范围见本页 2026-12-02 记录。Docker、远程 GitHub Actions 和 GHCR/Release 实际发布仍待验证。手机验证使用 Chromium 模拟器。公网 BT/FTP、付费 AI、TMDB/Tavily、OSS 与 PushDeer 的凭据端到端调用仍待验证。

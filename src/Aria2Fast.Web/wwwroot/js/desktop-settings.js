@@ -3,15 +3,23 @@ import {$,esc,api,toast,run} from './core.js';
 export function desktopSettings(desktop){
   if(!desktop?.available)return '';
   const tray=Boolean(desktop.tray);
-  const autoStartLabel=tray?'开机自动启动（登录后静默驻留系统托盘）':'开机自动启动（登录后隐藏窗口运行）';
-  const hint=tray
+  const mac=desktop.platform==='macos';
+  const bundle=mac&&desktop.bundle;
+  const autoStartLabel=mac?'开机自动启动（登录后在后台运行，双击应用即可打开界面）'
+    :tray?'开机自动启动（登录后静默驻留系统托盘）':'开机自动启动（登录后隐藏窗口运行）';
+  const hint=mac
+    ?(tray?'关闭浏览器后程序仍在后台运行，可通过菜单栏重新打开。':'关闭浏览器后程序仍在后台运行。')+
+      '自启设置在下次登录时生效。'+(bundle?'将 Aria2Fast Web 拖到「应用程序」或 Dock，便于再次打开。':'移动程序目录后，请重新设置自启和快捷方式。')
+    :tray
     ?'关闭浏览器后程序仍在系统托盘运行，点击托盘图标或桌面快捷方式可随时重新打开，不会重复启动多个实例。移动程序目录后请重新设置自启和快捷方式。'
     :'此开关立即生效。启动完成后自动打开默认浏览器。移动程序目录后，请重新设置自启和快捷方式。';
+  const description=mac?(tray?'菜单栏、开机自启与本地快捷操作':'开机自启与本地快捷操作')
+    :tray?'系统托盘、开机自启与本地快捷操作':'开机自启与桌面快捷方式';
   const dataHint=desktop.dataDirectory?'<p class="hint">数据目录：<code>'+esc(desktop.dataDirectory)+'</code>（升级新版本时先退出程序，保留此目录即可保留配置与记录）</p>':'';
-  return '<section class="settings-section" id="desktop"><div class="section-header"><h2>桌面与启动</h2><p class="section-desc">'+(tray?'系统托盘、开机自启与本地快捷操作':'开机自启与桌面快捷方式')+'</p></div>'+
+  return '<section class="settings-section" id="desktop"><div class="section-header"><h2>桌面与启动</h2><p class="section-desc">'+description+'</p></div>'+
     '<div class="settings-group"><label class="check"><input type="checkbox" id="desktop-autostart" '+(desktop.autoStart?'checked':'')+'>'+autoStartLabel+'</label><p class="hint">'+hint+'</p>'+dataHint+
     '<div class="backup-actions" style="margin-top:12px">'+
-    '<button type="button" id="desktop-shortcut" class="secondary-action"><span>⚡</span><div><strong>创建桌面快捷方式</strong><small>在桌面生成启动图标</small></div></button>'+
+    (bundle?'':'<button type="button" id="desktop-shortcut" class="secondary-action"><span>⚡</span><div><strong>创建桌面快捷方式</strong><small>在桌面生成启动图标</small></div></button>')+
     '<button type="button" id="desktop-open-downloads" class="secondary-action"><span>📂</span><div><strong>打开下载目录</strong><small>在文件管理器中查看已下载文件</small></div></button>'+
     '<button type="button" id="desktop-open-data" class="secondary-action"><span>🗂</span><div><strong>打开数据目录</strong><small>查看配置、日志与备份数据</small></div></button>'+
     '<button type="button" id="desktop-quit" class="secondary-action danger-hover"><span>⏻</span><div><strong>退出程序</strong><small>安全保存任务并关闭后台服务</small></div></button>'+
@@ -26,7 +34,7 @@ export function bindDesktopSettings(){
     catch(error){toggle.checked=!enabled;throw error;}
   },toggle);
   const shortcut=$('#desktop-shortcut');
-  shortcut.onclick=()=>run(async()=>{await api('/desktop/shortcut','POST');toast('桌面快捷方式已创建');},shortcut);
+  if(shortcut)shortcut.onclick=()=>run(async()=>{await api('/desktop/shortcut','POST');toast('桌面快捷方式已创建');},shortcut);
   const openDownloads=$('#desktop-open-downloads');
   if(openDownloads)openDownloads.onclick=()=>run(async()=>{await api('/desktop/open-folder','POST',{target:'downloads'});toast('已打开下载目录');},openDownloads);
   const openData=$('#desktop-open-data');

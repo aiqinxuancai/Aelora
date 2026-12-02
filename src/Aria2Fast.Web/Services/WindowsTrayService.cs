@@ -7,7 +7,7 @@ namespace Aria2Fast.Web.Services;
 /// Lightweight pure-Win32 Windows notification area (system tray) icon so Aria2Fast Web can run cleanly
 /// in the background without a console window, while remaining easy to reopen, manage, and exit gracefully.
 /// </summary>
-public sealed class WindowsTrayService(DesktopService desktop, LocalAriaService local, IHostApplicationLifetime lifetime, ILogger<WindowsTrayService> logger) : IHostedService, IDisposable
+public sealed class WindowsTrayService(DesktopService desktop, DesktopMenuService desktopMenu, IHostApplicationLifetime lifetime, ILogger<WindowsTrayService> logger) : IHostedService, IDisposable
 {
     private const uint WmDestroy = 0x0002;
     private const uint WmClose = 0x0010;
@@ -41,15 +41,6 @@ public sealed class WindowsTrayService(DesktopService desktop, LocalAriaService 
 
     private const int SmCxSmIcon = 49;
     private const int SmCySmIcon = 50;
-
-    private const uint CmdOpen = 1001;
-    private const uint CmdCopyUrl = 1002;
-    private const uint CmdOpenDownloads = 1003;
-    private const uint CmdOpenData = 1004;
-    private const uint CmdAutoStart = 1005;
-    private const uint CmdShortcut = 1006;
-    private const uint CmdRestartAria = 1007;
-    private const uint CmdExit = 1008;
 
     private Thread? thread;
     private IntPtr hwnd;
@@ -187,7 +178,7 @@ public sealed class WindowsTrayService(DesktopService desktop, LocalAriaService 
                     if (now - lastLeftClickTicks >= 500)
                     {
                         lastLeftClickTicks = now;
-                        OpenUi();
+                        desktopMenu.Open(currentUrl ?? desktop.BrowserUrl, ShowBalloon);
                     }
                 }
                 else if (trayEvent is WmRButtonUp or WmContextMenu)
@@ -265,113 +256,24 @@ public sealed class WindowsTrayService(DesktopService desktop, LocalAriaService 
         try
         {
             var url = currentUrl ?? desktop.BrowserUrl;
-            var readyFlags = string.IsNullOrEmpty(url) ? MfString | MfGrayed : MfString;
-            var openLabel = string.IsNullOrEmpty(url) ? "打开界面（启动中…）" : $"打开界面（{url.TrimEnd('/')}）";
-            AppendMenuW(menu, readyFlags, CmdOpen, openLabel);
-            AppendMenuW(menu, readyFlags, CmdCopyUrl, "复制访问地址");
-            AppendMenuW(menu, MfSeparator, 0, null);
-            AppendMenuW(menu, MfString, CmdOpenDownloads, "打开下载目录");
-            AppendMenuW(menu, MfString, CmdOpenData, "打开数据目录");
-            AppendMenuW(menu, MfSeparator, 0, null);
-            var autoStartFlags = MfString | (desktop.IsAutoStartEnabled() ? MfChecked : 0);
-            AppendMenuW(menu, autoStartFlags, CmdAutoStart, "开机自动启动");
-            AppendMenuW(menu, MfString, CmdShortcut, "创建桌面快捷方式");
-            AppendMenuW(menu, MfSeparator, 0, null);
-            AppendMenuW(menu, MfString, CmdRestartAria, "重启本地 Aria2");
-            AppendMenuW(menu, MfString, CmdExit, "退出 Aria2Fast Web");
-            if (!string.IsNullOrEmpty(url)) SetMenuDefaultItem(menu, CmdOpen, 0);
+            foreach (var item in desktopMenu.Items(includeShortcut: true, url))
+            {
+                var flags = item.Command == DesktopMenuCommand.Separator ? MfSeparator : MfString;
+                if (!item.Enabled) flags |= MfGrayed;
+                if (item.Checked) flags |= MfChecked;
+                AppendMenuW(menu, flags, (uint)item.Command, item.Label);
+            }
+            if (!string.IsNullOrEmpty(url)) SetMenuDefaultItem(menu, (uint)DesktopMenuCommand.Open, 0);
 
             GetCursorPos(out var pt);
             SetForegroundWindow(hWnd);
             var cmd = TrackPopupMenuEx(menu, TpmRightButton | TpmReturnCmd | TpmNonotify, pt.X, pt.Y, hWnd, IntPtr.Zero);
             PostMessageW(hWnd, WmNull, IntPtr.Zero, IntPtr.Zero);
-            if (cmd != 0) HandleCommand(cmd);
+            if (cmd != 0) desktopMenu.Execute((DesktopMenuCommand)cmd, currentUrl ?? desktop.BrowserUrl, WindowsShell.SetClipboardText, ShowBalloon);
         }
         finally
         {
             DestroyMenu(menu);
-        }
-    }
-
-    [SupportedOSPlatform("windows")]
-    private void HandleCommand(uint cmd)
-    {
-        try
-        {
-            switch (cmd)
-            {
-                case CmdOpen:
-                    OpenUi();
-                    break;
-                case CmdCopyUrl:
-                    if ((currentUrl ?? desktop.BrowserUrl) is { Length: > 0 } url)
-                    {
-                        var ok = WindowsShell.SetClipboardText(url);
-                        ShowBalloon("Aria2Fast Web", ok ? "已复制访问地址：" + url : "复制地址失败", !ok);
-                    }
-                    break;
-                case CmdOpenDownloads:
-                    desktop.OpenFolder("downloads");
-                    break;
-                case CmdOpenData:
-                    desktop.OpenFolder("data");
-                    break;
-                case CmdAutoStart:
-                    var enable = !desktop.IsAutoStartEnabled();
-                    desktop.SetAutoStart(enable);
-                    ShowBalloon("Aria2Fast Web", enable ? "已开启开机自动启动（登录后静默驻留托盘）" : "已关闭开机自动启动");
-                    break;
-                case CmdShortcut:
-                    _ = Task.Run(async () =>
-                    {
-                        try
-                        {
-                            await desktop.CreateShortcut(CancellationToken.None);
-                            ShowBalloon("Aria2Fast Web", "已创建桌面快捷方式");
-                        }
-                        catch (Exception ex)
-                        {
-                            logger.LogWarning(ex, "托盘创建桌面快捷方式失败");
-                            ShowBalloon("创建快捷方式失败", ex.Message, warning: true);
-                        }
-                    });
-                    break;
-                case CmdRestartAria:
-                    _ = Task.Run(async () =>
-                    {
-                        try
-                        {
-                            await local.Restart(CancellationToken.None);
-                            ShowBalloon("Aria2Fast Web", local.Error is null ? "本地 Aria2 已重启" : local.Error, warning: local.Error is not null);
-                        }
-                        catch (Exception ex)
-                        {
-                            logger.LogWarning(ex, "托盘重启本地 Aria2 失败");
-                            ShowBalloon("重启 Aria2 失败", ex.Message, warning: true);
-                        }
-                    });
-                    break;
-                case CmdExit:
-                    lifetime.StopApplication();
-                    break;
-            }
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "托盘操作执行失败（命令 {Command}）", cmd);
-            ShowBalloon("操作失败", ex.Message, warning: true);
-        }
-    }
-
-    [SupportedOSPlatform("windows")]
-    private void OpenUi()
-    {
-        if ((currentUrl ?? desktop.BrowserUrl) is not { Length: > 0 } url) return;
-        try { DesktopService.OpenBrowser(url); }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "从托盘打开浏览器失败");
-            ShowBalloon("打开浏览器失败", ex.Message, warning: true);
         }
     }
 

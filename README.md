@@ -27,7 +27,7 @@
 - 🎬 **媒体库与播放**：下载完成的番剧、剧集和电影自动整理成媒体库（目录可自行添加），首页参照 Jellyfin 分为「继续观看」「接下来」和各类别的「最近添加」，从 Bangumi / TMDB 获取海报、简介和分集标题，匹配不到时可让 AI 搜索识别（支持 DeepSeek 搜索与识图），并写成 NFO 与海报供 Jellyfin / Emby / Kodi 使用；浏览器里直接播放，记住进度、自动下一集，支持外挂 ASS / SRT 字幕，也能一键用 PotPlayer、IINA、Infuse、VLC 等本机播放器打开。服务器装有 ffmpeg 时，浏览器放不了的 HEVC、MKV 会自动转封装或转码，还能切换音轨、显示内封字幕、烧录 ASS 特效字幕。
 - 🔔 **下载完成提醒**：通过 PushDeer 或 Bark 推送到手机，填写访问地址后可点通知直接播放。
 - 📱 **手机也好用**：响应式布局加底部导航，浅色/深色主题可跟随系统；已完成的文件可以直接用浏览器取回。
-- 📦 **开箱即用**：Docker 一条命令部署；Windows 和 macOS 解压就能运行，已内置 aria2。
+- 📦 **开箱即用**：Docker 一条命令部署；Windows 解压运行，macOS 从 DMG 安装，均已内置 aria2。
 
 ## 截图
 
@@ -105,11 +105,14 @@ docker compose up -d
 
 ### Windows / macOS
 
-1. 在 [Releases](https://github.com/aiqinxuancai/Aria2Fast.Web/releases) 下载对应平台的压缩包，解压到任意可写目录。
-2. Windows 直接双击 `Aria2Fast.Web.exe`（无命令行黑框，常驻系统托盘）；macOS 双击 `Start.command`。
-3. 浏览器会自动打开，默认无需密码即可直接使用；如需登录保护，可在「设置中心」设置访问密码。
+从 [Releases](https://github.com/aiqinxuancai/Aria2Fast.Web/releases) 下载对应平台的发行包。
 
-在设置中（或 Windows 系统托盘右键菜单）可以开启开机自启、创建桌面快捷方式、打开下载/数据目录或安全退出程序。关闭浏览器后程序仍在后台运行，再次点击托盘图标或桌面快捷方式会直接打开已运行的界面，不会重复启动多个实例。macOS 版本暂未签名，首次运行可能需要在「系统设置 → 隐私与安全性」中允许。
+- **Windows**：解压 ZIP 后双击 `Aria2Fast.Web.exe`。关闭浏览器后可从系统托盘或桌面快捷方式重新打开，托盘和设置中心提供开机自启与安全退出。
+- **macOS**：Apple Silicon 下载 `osx-arm64.dmg`，Intel 下载 `osx-x64.dmg`。打开镜像，将 Aria2Fast Web 拖入「应用程序」后双击。最低要求为 macOS 15 或该架构发行说明列出的更高版本。关闭浏览器后，可从菜单栏或再双击应用打开现有界面。
+
+macOS 安装包使用 ad-hoc 签名时，首次打开如被系统阻止，可在「系统设置 → 隐私与安全性」中点「仍要打开」。升级与旧数据迁移见 [部署与配置](docs/DEPLOYMENT.md#windows--macos-发行包)。
+
+浏览器打开后默认可直接使用。如需登录保护，可在「设置中心」设置访问密码。
 
 ### 用手机访问
 

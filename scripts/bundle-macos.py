@@ -6,6 +6,8 @@ import shutil
 import subprocess
 import sys
 
+from macos_macho import minimum_macos, version_key
+
 
 def command(*args):
     return subprocess.check_output(args, text=True).strip()
@@ -65,12 +67,16 @@ def bundle(original):
 
 
 binary = bundle(source)
+manifest_files = []
 for target in copied.values():
     subprocess.run(['codesign', '--force', '--sign', '-', str(target)], check=True)
     subprocess.run(['codesign', '--verify', '--strict', str(target)], check=True)
     dependencies = command('otool', '-L', str(target))
     if any(prefix in dependencies for prefix in ('/opt/homebrew/', '/usr/local/Cellar/', '/usr/local/opt/')):
         raise RuntimeError(f'Non-relocatable library: {target}')
+    minimum = minimum_macos(target)
+    print(f'{target.name}: macOS deployment target {minimum}', flush=True)
+    manifest_files.append({'name': target.name, 'minimum_macos': minimum})
 subprocess.run([str(binary), '--version'], check=True, cwd='/tmp')
 
 license_dir = destination / 'licenses'
@@ -85,4 +91,9 @@ for formula in formulae:
             if path.is_file():
                 shutil.copy2(path, target / path.name)
     (target / 'formula.json').write_text(command('brew', 'info', '--json=v2', formula), encoding='utf-8')
-(destination / 'bundle-manifest.json').write_text(json.dumps({str(k): v.name for k, v in copied.items()}, indent=2), encoding='utf-8')
+manifest = {
+    'minimum_macos': max((entry['minimum_macos'] for entry in manifest_files), key=version_key),
+    'files': manifest_files,
+}
+print(f'Bundled aria2 requires macOS {manifest["minimum_macos"]} or later', flush=True)
+(destination / 'bundle-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')

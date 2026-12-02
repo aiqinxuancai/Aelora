@@ -37,7 +37,9 @@ jobs:
           RID: ${{ matrix.rid }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          dotnet publish src/Aria2Fast.Web -c Release -r $env:RID -p:PublishProfile=Desktop -o artifacts/publish -p:InformationalVersion=$env:RELEASE_TAG
+          $publishOptions = @()
+          if ($IsMacOS) { $publishOptions += '-p:IncludeNativeLibrariesForSelfExtract=false' }
+          dotnet publish src/Aria2Fast.Web -c Release -r $env:RID -p:PublishProfile=Desktop -o artifacts/publish -p:InformationalVersion=$env:RELEASE_TAG @publishOptions
           if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
           Copy-Item LICENSE.txt,THIRD-PARTY-NOTICES.md,README.md artifacts/publish/
       - name: Bundle Windows aria2
@@ -70,18 +72,37 @@ jobs:
           name: download-evidence-${{ matrix.rid }}
           path: artifacts/real-download-results.json
           if-no-files-found: ignore
-      - name: Archive release
+      - name: Archive Windows release
+        if: runner.os == 'Windows'
         shell: pwsh
         env:
           RID: ${{ matrix.rid }}
         run: |
           New-Item -ItemType Directory -Force artifacts/release | Out-Null
-          if ($IsWindows) {
-            Compress-Archive -Path artifacts/publish/* -DestinationPath "artifacts/release/Aria2Fast.Web-$env:RID.zip"
-          } else {
-            tar -czf "artifacts/release/Aria2Fast.Web-$env:RID.tar.gz" -C artifacts/publish .
-            if ($LASTEXITCODE -ne 0) { throw 'tar failed' }
-          }
+          Compress-Archive -Path artifacts/publish/* -DestinationPath "artifacts/release/Aria2Fast.Web-$env:RID.zip"
+      - name: Assemble, sign and package macOS application
+        if: runner.os == 'macOS'
+        env:
+          RID: ${{ matrix.rid }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          python3 scripts/bundle-macos-app.py artifacts/publish artifacts/macos-app "$RELEASE_TAG" \
+            --dmg "artifacts/release/Aria2Fast.Web-$RID.dmg"
+          /usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' \
+            'artifacts/macos-app/Aria2Fast Web.app/Contents/Info.plist' > "artifacts/release/$RID.minimum-macos"
+      - name: Verify signed macOS application from the disk image
+        if: runner.os == 'macOS'
+        env:
+          RID: ${{ matrix.rid }}
+        run: |
+          python3 tests/macos_app.py 'artifacts/macos-app/Aria2Fast Web.app' \
+            "artifacts/release/Aria2Fast.Web-$RID.dmg"
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.rid }}
@@ -170,10 +191,17 @@ jobs:
         run: |
           git archive --format=tar.gz --output=dist/Aria2Fast.Web-source.tar.gz HEAD
           cd dist
-          sha256sum *.zip *.tar.gz > SHA256SUMS.txt
+          {
+            printf '### macOS system requirements\n\n'
+            printf -- '- Apple Silicon: macOS %s or later\n' "$(cat osx-arm64.minimum-macos)"
+            printf -- '- Intel: macOS %s or later\n' "$(cat osx-x64.minimum-macos)"
+          } > ../macos-release-notes.md
+          rm osx-arm64.minimum-macos osx-x64.minimum-macos
+          sha256sum *.zip *.tar.gz *.dmg > SHA256SUMS.txt
           flags=()
           if [[ "$RELEASE_TAG" == *-* ]]; then flags+=(--prerelease); fi
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" --verify-tag --title "Aria2Fast Web $RELEASE_TAG" --generate-notes "${flags[@]}"
+            gh release create "$RELEASE_TAG" --verify-tag --title "Aria2Fast Web $RELEASE_TAG" \
+              --generate-notes --notes-file ../macos-release-notes.md "${flags[@]}"
           fi
           gh release upload "$RELEASE_TAG" ./* --clobber

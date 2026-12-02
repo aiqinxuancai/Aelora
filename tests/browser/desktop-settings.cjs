@@ -39,6 +39,22 @@ module.exports=async page=>{
     await page.locator('#desktop-quit').click();
     await page.waitForFunction(()=>!document.querySelector('#desktop-quit').disabled);
     assert.equal(quits,1);
+
+    for(const bundle of [true,false]){
+      await page.evaluate(async bundle=>{
+        const {desktopSettings,bindDesktopSettings}=await import('/js/desktop-settings.js');
+        document.querySelector('#desktop').outerHTML=desktopSettings({
+          available:true,platform:'macos',bundle,tray:true,
+          dataDirectory:'/Users/fixture/Library/Application Support/Aria2Fast.Web'
+        });
+        bindDesktopSettings();
+      },bundle);
+      const text=await page.locator('#desktop').textContent();
+      assert(text.includes('菜单栏'));
+      assert(text.includes('下次登录时生效'));
+      assert.equal(text.includes('拖到「应用程序」或 Dock'),bundle);
+      assert.equal(await page.locator('#desktop-shortcut').count(),bundle?0:1);
+    }
   }finally{
     page.off('dialog',onDialog);
     await page.evaluate(()=>document.querySelector('#desktop').remove());
