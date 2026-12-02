@@ -28,7 +28,7 @@ public sealed class AriaRpc(StateStore store, HttpGateway http, MikanSites? mika
                         if (saved[option] is { } value) options[option] = value.ToString();
             }
             catch (InvalidOperationException) { } // aria2 may discard options for stopped tasks.
-            var newGid = await Submit(urls, options, node.Id, ct);
+            var newGid = await Submit(urls, options, node.Id, hasTorrentType: false, ct);
             retried[key] = newGid;
             if (retried.Count > 2000) retried.Remove(retried.Keys.First());
             Track(node.Id, newGid, urls[0]);
@@ -72,27 +72,35 @@ public sealed class AriaRpc(StateStore store, HttpGateway http, MikanSites? mika
         return new { nodeId = id, stats = data[0], active = data[1], waiting = data[2], stopped = data[3] };
     }
 
-    public async Task<string> Add(string uri, string? directory, string? nodeId = null, Dictionary<string, string>? options = null, CancellationToken ct = default)
+    public Task<string> Add(string uri, string? directory, string? nodeId = null, Dictionary<string, string>? options = null, CancellationToken ct = default) =>
+        Add(uri, directory, nodeId, options, hasTorrentType: false, ct);
+
+    internal Task<string> Add(FeedItem item, string? directory, string nodeId, CancellationToken ct) =>
+        Add(item.Url, directory, nodeId, options: null, item.HasTorrentType, ct);
+
+    private async Task<string> Add(string uri, string? directory, string? nodeId, Dictionary<string, string>? options, bool hasTorrentType, CancellationToken ct)
     {
         if (!Uri.TryCreate(uri, UriKind.Absolute, out var parsed) || parsed.Scheme is not ("http" or "https" or "ftp" or "magnet")) throw new ArgumentException("不支持的下载链接");
         var node = Node(nodeId);
         options ??= [];
         var dir = string.IsNullOrWhiteSpace(directory) ? (node.Id == "local" ? store.Read().Settings.DownloadDirectory : node.DownloadDirectory) : directory;
         if (!string.IsNullOrWhiteSpace(dir)) options["dir"] = dir;
-        var gid = await Submit([uri], options, node.Id, ct);
+        var gid = await Submit([uri], options, node.Id, hasTorrentType, ct);
         Track(node.Id, gid, uri);
         return gid;
     }
 
-    private async Task<string> Submit(string[] urls, Dictionary<string, string> options, string nodeId, CancellationToken ct)
+    private async Task<string> Submit(string[] urls, Dictionary<string, string> options, string nodeId, bool hasTorrentType, CancellationToken ct)
     {
         var settings = store.Read().Settings;
-        if (Uri.TryCreate(urls[0], UriKind.Absolute, out var source) && TorrentDownloadService.Matches(source, settings))
+        if (Uri.TryCreate(urls[0], UriKind.Absolute, out var source) && TorrentDownloadService.Matches(source, settings, hasTorrentType))
         {
             PrefetchedTorrent? fetched = null;
-            var mikanSites = mikan != null && TorrentDownloadService.IsMikan(source, settings) ? await mikan.Ordered(ct) : null;
-            try { fetched = await torrents.Fetch(source, settings, ct, mikanSites); }
-            catch (TorrentPrefetchException ex) when (ex.Unreachable && !TorrentDownloadService.IsMikan(source, settings))
+            var isMikan = TorrentDownloadService.IsMikan(source, settings, hasTorrentType);
+            IReadOnlyList<string>? mikanSites = null;
+            if (isMikan) mikanSites = mikan == null ? settings.MikanSites : await mikan.Ordered(ct);
+            try { fetched = await torrents.Fetch(source, mikanSites, ct); }
+            catch (TorrentPrefetchException ex) when (ex.Unreachable && !isMikan)
             {
                 // The download node may still reach a site the Web server cannot; keep the previous direct behaviour.
                 store.Log("服务端预取种子失败，已交由下载节点直接下载：" + source.Authority, "warning", ex.Message);

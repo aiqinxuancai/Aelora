@@ -1,4 +1,5 @@
 ﻿using System.Globalization;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -92,8 +93,14 @@ public sealed partial class FeedService(HttpGateway http, StateStore store, Mika
             .FirstOrDefault(x => x != null && x != url && !x.AbsolutePath.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase));
         hash ??= showPageHash ?? (url.Scheme == "magnet" ? InfoHash(MagnetHash().Match(url.OriginalString).Groups[1].Value) : null);
         var category = Text("category");
-        return new(key, title, url.AbsoluteUri, DateTimeOffset.TryParse(date, CultureInfo.InvariantCulture, out var time) ? time : MikanTime(entry), size,
-            hash, seeders, leechers, page?.AbsoluteUri, category.Length > 0 ? category : null);
+        var downloadElement = enclosureUrl != null ? enclosure : linkElement;
+        return new FeedItem(key, title, url.AbsoluteUri, DateTimeOffset.TryParse(date, CultureInfo.InvariantCulture, out var time) ? time : MikanTime(entry), size,
+            hash, seeders, leechers, page?.AbsoluteUri, category.Length > 0 ? category : null)
+        {
+            HasTorrentType = url.Scheme is "http" or "https"
+                && MediaTypeHeaderValue.TryParse((string?)downloadElement?.Attribute("type"), out var type)
+                && string.Equals(type.MediaType, "application/x-bittorrent", StringComparison.OrdinalIgnoreCase)
+        };
     }
 
     /// <summary>Mikan feeds put the publish time in &lt;torrent&gt;&lt;pubDate&gt;, as China time without an offset.</summary>

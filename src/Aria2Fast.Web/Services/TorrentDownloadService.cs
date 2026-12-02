@@ -18,23 +18,23 @@ public sealed class TorrentDownloadService(HttpGateway http)
     public const int MaxBytes = 16 * 1024 * 1024;
     private const int MaxRedirects = 5;
 
-    public static bool IsMikan(Uri uri, WebSettings settings) =>
-        uri.AbsolutePath.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase) && MikanSites.IsMikan(uri, settings);
+    public static bool IsMikan(Uri uri, WebSettings settings, bool hasTorrentType = false) =>
+        IsTorrent(uri, hasTorrentType) && MikanSites.IsMikan(uri, settings);
 
-    /// <summary>Mikan torrents are always prefetched; other .torrent links and Torznab indexer links follow the ProxyTorrentDownloads switch.</summary>
-    public static bool Matches(Uri uri, WebSettings settings) => uri.Scheme is "http" or "https"
-        && (IsMikan(uri, settings) || (settings.ProxyTorrentDownloads
-            && (uri.AbsolutePath.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase) || settings.AnimeSources.Torznab.Any(e => SameSite(uri, e.Url)))));
+    /// <summary>Mikan torrents are always prefetched. Other torrent and Torznab links follow the ProxyTorrentDownloads switch.</summary>
+    public static bool Matches(Uri uri, WebSettings settings, bool hasTorrentType = false) => uri.Scheme is "http" or "https"
+        && (IsMikan(uri, settings, hasTorrentType) || (settings.ProxyTorrentDownloads
+            && (IsTorrent(uri, hasTorrentType) || settings.AnimeSources.Torznab.Any(e => SameSite(uri, e.Url)))));
+
+    private static bool IsTorrent(Uri uri, bool hasTorrentType) => hasTorrentType || uri.AbsolutePath.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase);
 
     private static bool SameSite(Uri uri, string? site) =>
         !string.IsNullOrWhiteSpace(site) && Uri.TryCreate(site, UriKind.Absolute, out var other) && uri.Authority.Equals(other.Authority, StringComparison.OrdinalIgnoreCase);
 
     /// <param name="mikanSites">For Mikan torrents: the sites to try in order, the one in use first. The torrent's own site is tried last.</param>
-    public async Task<PrefetchedTorrent> Fetch(Uri source, WebSettings settings, CancellationToken ct, IReadOnlyList<string>? mikanSites = null)
+    public async Task<PrefetchedTorrent> Fetch(Uri source, IReadOnlyList<string>? mikanSites, CancellationToken ct)
     {
-        var urls = IsMikan(source, settings)
-            ? (mikanSites ?? settings.MikanSites).Select(site => MikanSites.Move(source, site)).Append(source).Distinct().ToList()
-            : [source];
+        var urls = mikanSites == null ? [source] : mikanSites.Select(site => MikanSites.Move(source, site)).Append(source).Distinct().ToList();
         var failures = new List<string>();
         var unreachable = true;
         foreach (var url in urls)

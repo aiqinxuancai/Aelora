@@ -3,6 +3,7 @@ import hashlib
 import json
 import threading
 import time
+from html import escape
 from urllib import request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -12,6 +13,9 @@ from real_downloads import bencode
 info = {b'name': b'fallback-fixture.bin', b'length': 4, b'piece length': 16384,
         b'pieces': hashlib.sha1(b'test').digest()}
 torrent = bencode({b'info': info})
+MIKAN_ORIGIN = 'https://mikanani.me'
+FEED_PATH = '/RSS/Bangumi?bangumiId=123&subgroupid=1'
+TORRENT_PATH = '/Download/20260804/episode?label=keep%2Fme&source=rss'
 
 
 class Site(BaseHTTPRequestHandler):
@@ -20,15 +24,23 @@ class Site(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.server.requests.append(self.path)
-        mode = self.server.mode
-        if mode == 'error':
-            self.send_error(503)
-            return
-        if mode == 'disconnect':
-            self.connection.close()
-            return
-        body = {'valid': torrent, 'html': b'<html>polluted</html>', 'invalid': b'd4:info',
-                'large': b'd' * (16 * 1024 * 1024 + 1)}[mode]
+        if self.path == '/' and self.server.mikan_home:
+            body = b'<html><title>Mikan Project</title></html>'
+        elif self.path == FEED_PATH:
+            url = escape(MIKAN_ORIGIN + TORRENT_PATH)
+            body = (f'<rss><channel><title>Mikan fixture</title><item><title>Episode</title>'
+                    f'<enclosure url="{url}" type="application/x-bittorrent" length="{len(torrent)}"/>'
+                    '</item></channel></rss>').encode()
+        else:
+            mode = self.server.mode
+            if mode == 'error':
+                self.send_error(503)
+                return
+            if mode == 'disconnect':
+                self.connection.close()
+                return
+            body = {'valid': torrent, 'html': b'<html>polluted</html>', 'invalid': b'd4:info',
+                    'large': b'd' * (16 * 1024 * 1024 + 1)}[mode]
         self.send_response(200)
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
@@ -38,11 +50,32 @@ class Site(BaseHTTPRequestHandler):
             pass
 
 
+def check_subscription(api, primary, backup, origins):
+    backup.mikan_home = True
+    primary.mode, backup.mode = 'valid', 'html'
+    settings = api('/state')['settings']
+    api('/settings', 'PUT', {**settings, 'proxyTorrentDownloads': False})
+    assert api('/mikan/sites/check', 'POST')['active'] == origins[1]
+
+    sub = api('/subscriptions', 'POST', {'name': 'Mikan fixture', 'url': MIKAN_ORIGIN + FEED_PATH,
+                                         'nodeId': 'local', 'enabled': False})
+    sub_path = '/subscriptions/' + sub['id']
+    result = api(sub_path + '/redownload', 'POST')
+    assert result == {'submitted': 1, 'skipped': 0, 'errors': []}, result
+    entry, = next(s for s in api('/subscriptions') if s['id'] == sub['id'])['history']
+    assert entry['url'] == MIKAN_ORIGIN + TORRENT_PATH, entry
+    task = api('/tasks/' + entry['gid'] + '?node=local')
+    assert task['infoHash'] == hashlib.sha1(bencode(info)).hexdigest(), task
+    assert backup.requests.count(FEED_PATH) == 1 and FEED_PATH not in primary.requests
+    assert backup.requests.count(TORRENT_PATH) == primary.requests.count(TORRENT_PATH) == 1
+    print('PASS Mikan subscription: active site and fallback preserve torrent path and query with generic prefetch disabled')
+
+
 def main():
     sites = []
     for mode in ['html', 'valid']:
         site = ThreadingHTTPServer(('127.0.0.1', 0), Site)
-        site.mode, site.requests = mode, []
+        site.mode, site.requests, site.mikan_home = mode, [], False
         threading.Thread(target=site.serve_forever, daemon=True).start()
         sites.append(site)
     primary, backup = sites
@@ -121,6 +154,7 @@ def main():
         assert not any(t['gid'] == old_gid for t in api('/tasks')['stopped'])
         api('/tasks/action', 'POST', {'action': 'remove', 'gids': [retried['result']], 'nodeId': 'local'})
         print('PASS old failed HTTP task retries through backup as a BT task')
+        check_subscription(api, primary, backup, origins)
     finally:
         cleanup()
         for site in sites:

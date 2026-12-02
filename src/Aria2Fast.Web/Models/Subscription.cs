@@ -32,7 +32,10 @@ public sealed record SubscriptionEntry(string Key, string Title, string Url, str
 public sealed record LocalSubscriptionDownload(string SubscriptionId, List<LocalSubscriptionFile>? Files);
 public sealed record LocalSubscriptionFile(string Path, long Size, DateTime LastWriteTimeUtc);
 public sealed record FeedItem(string Key, string Title, string Url, DateTimeOffset? Published, string Size,
-    string? InfoHash = null, int? Seeders = null, int? Leechers = null, string? PageUrl = null, string? Category = null);
+    string? InfoHash = null, int? Seeders = null, int? Leechers = null, string? PageUrl = null, string? Category = null)
+{
+    internal bool HasTorrentType { get; init; }
+}
 public sealed record FeedPreview(string Title, List<FeedItem> Items);
 public sealed record AnimeCard(string Id, string Name, string Url, string Image, string Day, bool HasReleases = true);
 public sealed record AnimeGroup(string Name, string Url);

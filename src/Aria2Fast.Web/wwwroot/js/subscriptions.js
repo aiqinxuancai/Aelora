@@ -72,7 +72,12 @@ function deleteSubscription(s){
   modal('删除订阅','<form id="delete-sub-form" class="stack"><p>确定删除订阅「<b>'+esc(s.name)+'</b>」吗？删除后不再检查更新，订阅历史一并移除。</p>'+
     (local?'<div class="delete-files"><label class="check"><input type="checkbox" name="deleteFiles" disabled>同时删除有归属记录的本机文件</label><p class="hint" id="delete-files-summary" role="status">正在查找此订阅下载的文件…</p><div class="delete-file-list" id="delete-file-list" hidden></div>'+
       '<details id="legacy-subscription-files"><summary>选择旧文件</summary><div class="legacy-subscription-browser"><p class="hint">请核对要删除的文件。快捷选择仅作用于当前目录。</p><div class="legacy-directory"><button type="button" class="compact" data-legacy-parent hidden>上一级</button><span class="hint" data-legacy-directory></span></div><p class="hint" data-legacy-status role="status"></p>'+
-      '<div class="legacy-file-actions" data-legacy-actions role="group" aria-label="当前目录快捷选择" hidden><button type="button" data-legacy-select="all">全选文件</button><button type="button" data-legacy-select="video">仅选视频</button><button type="button" data-legacy-select="subtitle">仅选字幕</button><button type="button" data-legacy-select="clear">清空本目录选择</button></div>'+
+      '<div class="legacy-file-actions" data-legacy-actions role="group" aria-label="当前目录快捷选择" hidden>'+
+      '<button type="button" data-legacy-select="all">全选文件</button>'+
+      '<button type="button" data-legacy-select="video">仅选视频</button>'+
+      '<button type="button" data-legacy-select="non-video">仅选非视频</button>'+
+      '<button type="button" data-legacy-select="subtitle">仅选字幕</button>'+
+      '<button type="button" data-legacy-select="clear">清空本目录选择</button></div>'+
       '<div class="delete-file-list" data-legacy-entries></div></div></details>'+
       '<details id="selected-subscription-files" hidden><summary></summary><div class="delete-file-list"></div></details></div><p class="hint">删除有归属记录的文件时，未完成的任务会先停止并从下载列表移除。删除的文件无法恢复。</p>'
       :'<p class="hint">已下载的任务和文件会保留。此订阅下载到远程节点「'+esc(node)+'」，无法从这里删除那里的文件。</p>')+
@@ -120,12 +125,17 @@ function bindOldSubscriptionFiles(form,path,selection,onChange){
     else selection.files.delete(file.path);
   }
 
+  function matchesSelectionMode(file,mode){
+    if(mode==='non-video')return file.kind!=='video';
+    return mode==='all'||file.kind===mode;
+  }
+
   function updateActions(){
     const files=current?.files||[];
     actions.hidden=!files.length;
     for(const button of actions.querySelectorAll('[data-legacy-select]')){
       const mode=button.dataset.legacySelect;
-      const available=mode==='clear'?files.some(file=>selection.files.has(file.path)):files.some(file=>mode==='all'||file.kind===mode);
+      const available=mode==='clear'?files.some(file=>selection.files.has(file.path)):files.some(file=>matchesSelectionMode(file,mode));
       button.disabled=loading||!available;
     }
   }
@@ -179,7 +189,7 @@ function bindOldSubscriptionFiles(form,path,selection,onChange){
     const mode=button.dataset.legacySelect;
     const boxes=entries.querySelectorAll('[data-legacy-file]');
     current.files.forEach((file,index)=>{
-      const checked=mode==='all'||file.kind===mode;
+      const checked=matchesSelectionMode(file,mode);
       setSelected(file,checked);
       boxes[index].checked=checked;
     });

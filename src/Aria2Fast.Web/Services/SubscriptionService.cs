@@ -40,7 +40,7 @@ public sealed class SubscriptionService(StateStore store, FeedService feeds, Ari
                             var root = string.IsNullOrWhiteSpace(subscription.Directory) ? await paths.Default(subscription.NodeId, ct) : subscription.Directory;
                             var aiName = subscription.AutoDir ? await ai.Send(item.Title, "从文件标题中提取作品名称。只输出名称，不含季度、集数、字幕组、说明或标点包裹。", ct) : null;
                             var directory = DownloadPaths.Compose(root, subscription.NamePath, subscription.Season, aiName);
-                            gid = await rpc.Add(item.Url, directory, subscription.NodeId, ct: ct);
+                            gid = await rpc.Add(item, directory, subscription.NodeId, ct);
                             submitted++;
                         }
                         else skippedCount++;

@@ -131,6 +131,9 @@ class Fixtures(BaseHTTPRequestHandler):
             return self.reply(b'<svg xmlns="http://www.w3.org/2000/svg"/>' if '.svg' in self.path else POSTER, 'image/png')
         if self.path.startswith(('/Home/Search', '/RSS/Search')):
             return self.reply(*mikan_search(base, self.path))
+        if self.path == '/feed-torrent':
+            item = f'<item><title>BT episode</title><enclosure url="/torrents/download?id=1" length="{len(TORRENT)}" type="application/x-bittorrent"/></item>'
+            return self.reply(f'<rss><channel><title>BT fixture</title>{item}</channel></rss>'.encode(), 'application/xml')
         if self.path.startswith(('/feed', '/RSS')):
             prefix = parse.parse_qs(parse.urlsplit(self.path).query).get('prefix', [''])[0]
             tag = prefix + '-' if prefix else ''
@@ -449,6 +452,41 @@ def check_mikan_sites(api, fixture):
     api('/settings', 'PUT', {**config, 'mikanSites': [fixture]})
     assert [(s['url'], s['available']) for s in api('/mikan/sites')['sites']] == [(fixture, True)]
     print('PASS Mikan sites: checked in the background only, list validation, unreachable site skipped, any Mikan address read from the site in use, posters through the server')
+
+
+def check_subscription_torrent(api, fixture, node, data):
+    def task_gids():
+        snapshot = api('/tasks?node=' + node)
+        return {task['gid'] for status in ('active', 'waiting', 'stopped') for task in snapshot[status]}
+
+    settings = api('/state')['settings']
+    api('/settings', 'PUT', {**settings, 'mikanSites': ['http://127.0.0.1:1']})
+    directory = Path(data) / 'downloads'
+    sub = api('/subscriptions', 'POST', {'name': 'BT fixture', 'url': fixture + '/feed-torrent', 'nodeId': node,
+                                         'enabled': False, 'directory': str(directory), 'namePath': 'BT fixture', 'season': 2})
+    sub_path = '/subscriptions/' + sub['id']
+    torrent_path = '/torrents/download?id=1'
+    before = task_gids()
+    requests = SOURCE_REQUESTS.count(torrent_path)
+    result = api(sub_path + '/redownload', 'POST')
+    assert result == {'submitted': 1, 'skipped': 0, 'errors': []}, result
+    entry, = next(s for s in api('/subscriptions') if s['id'] == sub['id'])['history']
+    gid = entry['gid']
+    assert entry['url'] == fixture + torrent_path
+    assert SOURCE_REQUESTS.count(torrent_path) == requests + 1
+    assert task_gids() - before == {gid}
+    task = api('/tasks/' + gid + '?node=' + node)
+    assert Path(task['dir']) == directory / 'BT fixture' / 'Season 2', task
+    if node == 'local':
+        assert task['bittorrent']['info']['name'] == 'source-fixture.bin', task
+    else:
+        assert task['files'][0]['uris'][0]['uri'] == 'fixture.torrent', task
+    api('/subscriptions', 'POST', {**sub, 'enabled': True})
+    assert api('/subscriptions/check', 'POST', {'id': sub['id']})['submitted'] == 0
+    api('/tasks/action', 'POST', {'action': 'remove', 'gids': [gid], 'nodeId': node})
+    api(sub_path, 'DELETE')
+    api('/settings', 'PUT', settings)
+    print('PASS subscription torrent: typed enclosure without a .torrent suffix creates a single BT task')
 
 
 def check_subscription_names(api, fixture, node):
@@ -1125,6 +1163,7 @@ def main():
             api('/nodes', 'POST', {'id': 'engine-default', 'name': 'Engine default', 'url': fixture + '/jsonrpc', 'downloadDirectory': ''})
             assert api('/nodes/engine-default/directory')['directory'] == '/engine-default'
         api('/options', 'POST', {'nodeId': node, 'options': {'on-download-complete': 'invalid'}}, expected=400)
+        check_subscription_torrent(api, fixture, node, data)
         preview = api('/subscriptions/preview', 'POST', {'url': fixture + '/feed', 'filter': '1080p', 'isFilterRegex': False})
         assert preview['items'][0]['matches']
         excluded = api('/subscriptions/preview', 'POST', {'url': fixture + '/feed', 'filter': '1080p', 'excludeFilter': '1080p', 'isFilterRegex': False})

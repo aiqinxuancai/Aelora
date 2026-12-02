@@ -156,17 +156,22 @@ static class AnimeSourcesTests
             var torznab = enabled["torznab:p"].FeedUrl(query);
             Check(torznab == "http://prowlarr:9696/1/api?t=search&cat=5070%2C5000&q=%E8%91%AC%E9%80%81%20%26%2001" && !torznab.Contains("apikey"));
         });
-        Test("Prefetch: Mikan always, other .torrent and Torznab links follow the switch", () =>
+        Test("Prefetch: Mikan always, other torrent and Torznab links follow the switch", () =>
         {
+            var download = new Uri("https://example.com/download?id=1");
             Check(TorrentDownloadService.Matches(new Uri("https://mikanani.me/Download/a.torrent"), settings));
             Check(TorrentDownloadService.Matches(new Uri("https://nyaa.si/download/1.torrent"), settings));
             Check(TorrentDownloadService.Matches(new Uri("http://prowlarr:9696/1/download?link=x"), settings));
             Check(!TorrentDownloadService.Matches(new Uri("https://example.com/file.zip"), settings));
-            Check(!TorrentDownloadService.Matches(new Uri("magnet:?xt=urn:btih:" + Hash), settings));
+            Check(!TorrentDownloadService.Matches(download, settings));
+            Check(TorrentDownloadService.Matches(download, settings, hasTorrentType: true));
+            Check(!TorrentDownloadService.Matches(new Uri("magnet:?xt=urn:btih:" + Hash), settings, hasTorrentType: true));
             settings.ProxyTorrentDownloads = false;
             Check(TorrentDownloadService.Matches(new Uri("https://mikanani.me/Download/a.torrent"), settings));
+            Check(TorrentDownloadService.Matches(new Uri("https://mikanani.me/Download/123"), settings, hasTorrentType: true));
             Check(!TorrentDownloadService.Matches(new Uri("https://nyaa.si/download/1.torrent"), settings));
             Check(!TorrentDownloadService.Matches(new Uri("http://prowlarr:9696/1/download?link=x"), settings));
+            Check(!TorrentDownloadService.Matches(download, settings, hasTorrentType: true));
             settings.ProxyTorrentDownloads = true;
         });
         Test("Torznab endpoint validation keeps keys out of URLs and normalizes categories", () =>

@@ -64,6 +64,7 @@ module.exports=async function verifySubscriptionManagement(page,fixture,data){
   const picked=page.locator('#selected-subscription-files summary');
   await choose('全选文件').click();
   assert.equal(await checked.count(),1);
+  assert.equal(await choose('仅选非视频').isDisabled(),true);
   await browser.getByRole('button',{name:'旧文件 /'}).click();
   const old=browser.getByRole('checkbox',{name:/旧剧集\.mkv/});
   await old.waitFor();
@@ -74,9 +75,16 @@ module.exports=async function verifySubscriptionManagement(page,fixture,data){
   await choose('仅选视频').click();
   assert.equal(await checked.count(),2);
   assert.equal(await old.isChecked(),true);
+  await choose('仅选非视频').click();
+  assert.equal(await checked.count(),2);
+  assert.equal(await old.isChecked(),false);
+  const oldSubtitle=browser.getByRole('checkbox',{name:/旧剧集\.ASS/});
+  assert.equal(await oldSubtitle.isChecked(),true);
+  assert.equal(await browser.getByRole('checkbox',{name:/旧剧集\.nfo/}).isChecked(),true);
+  await picked.filter({hasText:'已勾选 3 个旧文件'}).waitFor();
   await choose('仅选字幕').click();
   assert.equal(await checked.count(),1);
-  assert.equal(await browser.getByRole('checkbox',{name:/旧剧集\.ASS/}).isChecked(),true);
+  assert.equal(await oldSubtitle.isChecked(),true);
   await choose('清空本目录选择').click();
   assert.equal(await checked.count(),0);
   await picked.filter({hasText:'已勾选 1 个旧文件'}).waitFor();
