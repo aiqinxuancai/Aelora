@@ -45,7 +45,6 @@ jobs:
         shell: pwsh
         run: |
           ./scripts/install-aria2.ps1 -Destination artifacts/publish/aria2
-          Copy-Item scripts/start-windows.cmd artifacts/publish/Start.cmd
       - name: Bundle macOS aria2 and dynamic libraries
         if: runner.os == 'macOS'
         run: |

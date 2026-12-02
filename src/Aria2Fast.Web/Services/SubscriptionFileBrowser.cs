@@ -1,4 +1,4 @@
-using Aria2Fast.Web.Infrastructure;
+﻿using Aria2Fast.Web.Infrastructure;
 using Aria2Fast.Web.Models;
 
 namespace Aria2Fast.Web.Services;
@@ -12,7 +12,8 @@ public sealed class SubscriptionFileBrowser(StateStore store, SubscriptionDownlo
     private static readonly HashSet<string> AppDataNames = new(PathComparer)
     {
         "state.json", "state.json.tmp", "keys", "library", "ffmpeg", "aria2.conf", "aria2.session",
-        "dht.dat", "dht6.dat", "initial-password.txt", "desktop-launch.vbs", "desktop-launch.sh", "desktop.log"
+        "dht.dat", "dht6.dat", "initial-password.txt", "desktop-launch.vbs", "desktop-launch.sh",
+        "desktop.log", "desktop-error.log", InstanceLock.LockFileName, InstanceLock.InfoFileName
     };
 
     public object Browse(string id, string? directory, CancellationToken ct)

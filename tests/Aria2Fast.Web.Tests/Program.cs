@@ -100,11 +100,30 @@ Test("macOS startup preserves arguments as XML data and runs without Terminal", 
     Assert(xml.Descendants("true").Any());
     Assert(!xml.ToString().Contains("Terminal"));
 });
-Test("Windows launcher quotes paths and selects hidden window mode", () =>
+Test("Windows launcher runs executable directly without VBS or cmd and quotes drive roots", () =>
 {
-    var script = DesktopService.VbsLauncher([@"C:\Apps & Tools\Aria2Fast.Web.exe", "--urls", "http://localhost:8080"], @"C:\Apps & Tools");
-    Assert(script.Contains("\"\"C:\\Apps & Tools\\Aria2Fast.Web.exe\"\"") && script.Contains(", 0, False"));
-    Assert(!script.Contains("cmd.exe"));
+    Assert(WindowsShell.QuoteArgument(@"D:\") == @"D:\");
+    Assert(WindowsShell.QuoteArgument(@"D:\My Data\") == "\"D:\\My Data\\\\\"");
+    Assert(WindowsShell.QuoteArgument(@"a ""b"" c") == "\"a \\\"b\\\" c\"");
+    Assert(WindowsShell.QuoteArgument(@"C:\Apps & Tools\Aria2Fast.Web.exe") == "\"C:\\Apps & Tools\\Aria2Fast.Web.exe\"");
+    var run = DesktopService.WindowsRunCommand(@"C:\Apps & Tools\Aria2Fast.Web.exe", @"C:\Apps & Tools", null, null);
+    Assert(run == "\"C:\\Apps & Tools\\Aria2Fast.Web.exe\" --autostart");
+    Assert(!run.Contains("wscript", StringComparison.OrdinalIgnoreCase) && !run.Contains(".vbs", StringComparison.OrdinalIgnoreCase) && !run.Contains("cmd.exe", StringComparison.OrdinalIgnoreCase));
+    var (target, args) = DesktopService.WindowsLaunchTarget(@"C:\Apps & Tools\Aria2Fast.Web.exe", @"C:\Apps & Tools", "http://0.0.0.0:9090", @"D:\My Data\", autoStart: false);
+    Assert(target == @"C:\Apps & Tools\Aria2Fast.Web.exe" && args == "--urls http://0.0.0.0:9090 --ARIA2FAST_DATA_DIR \"D:\\My Data\\\\\"");
+    var (devTarget, devArgs) = DesktopService.WindowsLaunchTarget(@"C:\Program Files\dotnet\dotnet.exe", @"C:\Dev\App", null, null, autoStart: true);
+    Assert(devTarget.EndsWith("dotnet.exe") && devArgs.Contains("Aria2Fast.Web.dll") && devArgs.Contains("--autostart"));
+});
+Test("Embedded application icon contains multi-size entries and selects crisp frame", () =>
+{
+    using var stream = typeof(WindowsShell).Assembly.GetManifestResourceStream("Aria2Fast.Web.wwwroot.favicon.ico");
+    Assert(stream is not null);
+    using var ms = new MemoryStream();
+    stream!.CopyTo(ms);
+    var ico = ms.ToArray();
+    Assert(WindowsShell.SelectIcoEntry(ico, 16, 16) is { Length: > 0 });
+    Assert(WindowsShell.SelectIcoEntry(ico, 32, 32) is { Length: > 0 });
+    Assert(WindowsShell.SelectIcoEntry(ico, 256, 256) is { Length: > 0 });
 });
 Test("Subscription paths match default, sanitized name, AI and season order", () =>
 {
@@ -191,6 +210,46 @@ try
     Test("Traversal outside download root rejected", () => Throws<ArgumentException>(() => Validation.LocalFile(temporary, Path.Combine(temporary, "..", "outside"))));
     Test("Local existing file allowed", () => { var path = Path.Combine(temporary, "电影.mkv"); File.WriteAllText(path, "test"); Assert(Validation.LocalFile(temporary, path) == path); });
     Test("Corrupt state fails rather than resets", () => { File.WriteAllText(Path.Combine(temporary, "state.json"), "invalid-json"); Throws<System.Text.Json.JsonException>(() => new StateStore(config)); });
+    Test("Single-instance lock prevents duplicates, publishes active URL, and releases cleanly", () =>
+    {
+        var lockDir = Path.Combine(temporary, "instance-lock");
+        using (var first = InstanceLock.TryAcquire(lockDir))
+        {
+            Assert(first is not null);
+            Assert(InstanceLock.TryAcquire(lockDir) is null);
+            first!.Publish("http://localhost:8080/", openedBrowser: true);
+            var running = InstanceLock.ReadRunning(lockDir);
+            Assert(running is not null && running.ProcessId == Environment.ProcessId && running.Url == "http://localhost:8080/");
+            Assert(!InstanceLock.ShouldOpenRunningBrowser(running!, running!.StartedAtUtc.AddMilliseconds(500), autoStart: false));
+            Assert(InstanceLock.ShouldOpenRunningBrowser(running, running.StartedAtUtc.AddSeconds(3), autoStart: false));
+            Assert(!InstanceLock.ShouldOpenRunningBrowser(running, running.StartedAtUtc.AddSeconds(10), autoStart: true));
+            first.Publish("http://localhost:8080/", openedBrowser: false);
+            var silent = InstanceLock.ReadRunning(lockDir)!;
+            Assert(InstanceLock.ShouldOpenRunningBrowser(silent, silent.StartedAtUtc.AddMilliseconds(100), autoStart: false));
+        }
+        Assert(!File.Exists(Path.Combine(lockDir, InstanceLock.InfoFileName)));
+        using var reacquired = InstanceLock.TryAcquire(lockDir);
+        Assert(reacquired is not null);
+    });
+    if (OperatingSystem.IsWindows())
+    {
+        Test("Native Windows COM shortcut creates and reads .lnk without PowerShell or WSH", () =>
+        {
+            var lnk = Path.Combine(temporary, "Aria2Fast Test.lnk");
+            var exe = Environment.ProcessPath!;
+            var workDir = Path.GetDirectoryName(exe)!;
+            WindowsShell.CreateShortcut(lnk, exe, "--ARIA2FAST_DATA_DIR \"D:\\\\\"", workDir, exe, 0, "Aria2Fast 测试快捷方式");
+            Assert(File.Exists(lnk));
+            var parsed = WindowsShell.ReadShortcut(lnk);
+            Assert(string.Equals(parsed.TargetPath, exe, StringComparison.OrdinalIgnoreCase));
+            Assert(parsed.Arguments == "--ARIA2FAST_DATA_DIR \"D:\\\\\"");
+            Assert(string.Equals(parsed.WorkingDirectory, workDir, StringComparison.OrdinalIgnoreCase));
+            Assert(parsed.Description == "Aria2Fast 测试快捷方式");
+            var (hIcon, owns) = WindowsShell.LoadAppIcon(16, 16);
+            try { Assert(hIcon != IntPtr.Zero && owns); }
+            finally { if (owns) WindowsShell.DestroyIconHandle(hIcon); }
+        });
+    }
     Test("Auth defaults to passwordless without initial-password.txt and honors ARIA2FAST_PASSWORD", () =>
     {
         var authDir = Path.Combine(temporary, "auth-init");

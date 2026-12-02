@@ -46,13 +46,13 @@
 
 从 [Releases](https://github.com/aiqinxuancai/Aria2Fast.Web/releases) 下载对应平台的压缩包，解压到可写目录：
 
-- Windows：`Aria2Fast.Web-win-x64.zip`，运行 `Start.cmd`
+- Windows：`Aria2Fast.Web-win-x64.zip`，直接双击 `Aria2Fast.Web.exe`（无黑框，常驻系统托盘）
 - macOS Intel：`Aria2Fast.Web-osx-x64.tar.gz`
 - macOS Apple Silicon：`Aria2Fast.Web-osx-arm64.tar.gz`
 
 macOS 运行 `Start.command`，或在终端执行 `./Aria2Fast.Web`。
 
-发行包自带 .NET 运行时和 aria2，macOS 包也包含所需动态库，无需安装 Homebrew。目前 macOS 版本没有 Apple Developer 签名或公证，首次启动可能需要在「系统设置 → 隐私与安全性」中允许。关闭终端窗口会停止服务。
+发行包自带 .NET 运行时和 aria2，macOS 包也包含所需动态库，无需安装 Homebrew。目前 macOS 版本没有 Apple Developer 签名或公证，首次启动可能需要在「系统设置 → 隐私与安全性」中允许。Windows 版关闭浏览器后继续驻留系统托盘，可通过托盘右键菜单或设置中心安全退出；升级时先退出程序，覆盖程序文件并保留 `data` 目录即可。macOS 终端启动时关闭终端窗口会停止服务。
 
 默认数据目录是程序目录下的 `data`，可用 `ARIA2FAST_DATA_DIR` 指定固定位置。默认无需密码，可在设置中心设置访问密码。
 

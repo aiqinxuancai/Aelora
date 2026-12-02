@@ -65,13 +65,26 @@ with tempfile.TemporaryDirectory(prefix='aria-desktop-test-') as data, socket.so
             assert state['auth'] == {'passwordRequired': False, 'managedByEnv': False}
             assert state['desktop']['available'] is False
             assert state['desktop']['url'] == base + '/'
-            for endpoint, method, body in [('/desktop/autostart','PUT',{'enabled':True}),('/desktop/shortcut','POST',None)]:
+            for endpoint, method, body in [
+                ('/desktop/autostart', 'PUT', {'enabled': True}),
+                ('/desktop/shortcut', 'POST', None),
+                ('/desktop/open-folder', 'POST', {'target': 'downloads'}),
+                ('/desktop/quit', 'POST', None),
+            ]:
                 try:
-                    api(endpoint,method,body)
-                    raise AssertionError('Desktop operation was not rejected')
+                    api(endpoint, method, body)
+                    raise AssertionError(f'Desktop operation {endpoint} was not rejected')
                 except HTTPError as error:
                     assert error.code == 400
-            print('PASS actual port +1/+2 retry, final URL, static assets, desktop API rejection')
+            info_path = Path(data) / '.instance.json'
+            assert info_path.exists()
+            info = json.loads(info_path.read_text(encoding='utf-8'))
+            assert info['url'] == base + '/'
+            dup = subprocess.run(command, env=env, cwd=data if publish else root / 'src/Aria2Fast.Web', capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=15)
+            assert dup.returncode != 0, dup.stdout + dup.stderr
+            assert base + '/' in dup.stderr, dup.stderr
+            assert urlopen(base + '/healthz', timeout=2).status == 200
+            print('PASS actual port +1/+2 retry, single-instance lock, final URL, static assets, desktop API rejection')
         finally:
             process.terminate()
             process.wait(timeout=15)

@@ -106,10 +106,10 @@ docker compose up -d
 ### Windows / macOS
 
 1. 在 [Releases](https://github.com/aiqinxuancai/Aria2Fast.Web/releases) 下载对应平台的压缩包，解压到任意可写目录。
-2. Windows 双击 `Start.cmd`；macOS 双击 `Start.command`。
+2. Windows 直接双击 `Aria2Fast.Web.exe`（无命令行黑框，常驻系统托盘）；macOS 双击 `Start.command`。
 3. 浏览器会自动打开，默认无需密码即可直接使用；如需登录保护，可在「设置中心」设置访问密码。
 
-在设置中可以开启开机自启、创建桌面快捷方式。macOS 版本暂未签名，首次运行可能需要在「系统设置 → 隐私与安全性」中允许。
+在设置中（或 Windows 系统托盘右键菜单）可以开启开机自启、创建桌面快捷方式、打开下载/数据目录或安全退出程序。关闭浏览器后程序仍在后台运行，再次点击托盘图标或桌面快捷方式会直接打开已运行的界面，不会重复启动多个实例。macOS 版本暂未签名，首次运行可能需要在「系统设置 → 隐私与安全性」中允许。
 
 ### 用手机访问
 

@@ -7,6 +7,7 @@ namespace Aria2Fast.Web.Endpoints;
 public static class ConfigurationEndpoints
 {
     public sealed record DesktopStartup(bool Enabled);
+    public sealed record DesktopFolder(string Target);
     public static void MapConfiguration(this RouteGroupBuilder api)
     {
         api.MapGet("/state", (StateStore store, LocalAriaService local, SubscriptionService subs, DesktopService desktop, IConfiguration config) =>
@@ -16,6 +17,8 @@ public static class ConfigurationEndpoints
         });
         api.MapPut("/desktop/autostart", (DesktopStartup input, DesktopService desktop) => { desktop.SetAutoStart(input.Enabled); return desktop.Status(); });
         api.MapPost("/desktop/shortcut", async (DesktopService desktop, CancellationToken ct) => new { path = await desktop.CreateShortcut(ct) });
+        api.MapPost("/desktop/open-folder", (DesktopFolder input, DesktopService desktop) => new { path = desktop.OpenFolder(input.Target) });
+        api.MapPost("/desktop/quit", (DesktopService desktop) => { desktop.RequestQuit(); return Results.Ok(new { ok = true }); });
         api.MapPut("/settings", async (WebSettings input, StateStore store, LocalAriaService local, AriaRpc rpc, LibraryService library, MikanSites mikan, CancellationToken ct) =>
         {
             if (input.SubscriptionIntervalMinutes is < 1 or > 1440 || input.LocalRpcPort is < 1024 or > 65535) throw new ArgumentException("轮询间隔或 RPC 端口无效");
