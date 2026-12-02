@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.RateLimiting;
 
-if (Console.IsOutputRedirected || Console.IsErrorRedirected)
+if (OperatingSystem.IsWindows() && (Console.IsOutputRedirected || Console.IsErrorRedirected))
 {
     try { Console.OutputEncoding = new UTF8Encoding(false); }
     catch (IOException) { }

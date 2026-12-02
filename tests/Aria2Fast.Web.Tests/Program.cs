@@ -112,7 +112,7 @@ Test("Windows launcher runs executable directly without VBS or cmd and quotes dr
     var (target, args) = DesktopService.WindowsLaunchTarget(@"C:\Apps & Tools\Aria2Fast.Web.exe", @"C:\Apps & Tools", "http://0.0.0.0:9090", @"D:\My Data\", autoStart: false);
     Assert(target == @"C:\Apps & Tools\Aria2Fast.Web.exe" && args == "--urls http://0.0.0.0:9090 --ARIA2FAST_DATA_DIR \"D:\\My Data\\\\\"");
     var (devTarget, devArgs) = DesktopService.WindowsLaunchTarget(@"C:\Program Files\dotnet\dotnet.exe", @"C:\Dev\App", null, null, autoStart: true);
-    Assert(devTarget.EndsWith("dotnet.exe") && devArgs.Contains("Aria2Fast.Web.dll") && devArgs.Contains("--autostart"));
+    Assert(devTarget.EndsWith("dotnet.exe") && devArgs == @"C:\Dev\App\Aria2Fast.Web.dll --autostart");
 });
 Test("Embedded application icon contains multi-size entries and selects crisp frame", () =>
 {

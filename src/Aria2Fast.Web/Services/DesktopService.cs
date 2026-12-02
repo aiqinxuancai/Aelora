@@ -93,8 +93,10 @@ public sealed class DesktopService(IConfiguration config, StateStore store, Desk
     public static (string TargetPath, string Arguments) WindowsLaunchTarget(string processPath, string baseDirectory, string? configuredUrls, string? customDataDirectory, bool autoStart)
     {
         var args = new List<string>();
-        if (Path.GetFileNameWithoutExtension(processPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
-            args.Add(Path.Combine(baseDirectory, "Aria2Fast.Web.dll"));
+        var lastSep = processPath.LastIndexOfAny(['\\', '/']);
+        var fileName = lastSep >= 0 ? processPath[(lastSep + 1)..] : processPath;
+        if (Path.GetFileNameWithoutExtension(fileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            args.Add(baseDirectory.TrimEnd('\\', '/') + "\\Aria2Fast.Web.dll");
         if (autoStart) args.Add("--autostart");
         if (!string.IsNullOrWhiteSpace(configuredUrls)) { args.Add("--urls"); args.Add(configuredUrls); }
         if (!string.IsNullOrWhiteSpace(customDataDirectory)) { args.Add("--ARIA2FAST_DATA_DIR"); args.Add(customDataDirectory); }
