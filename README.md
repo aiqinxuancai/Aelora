@@ -159,7 +159,7 @@ docker compose up -d
 - [部署与配置](docs/DEPLOYMENT.md)：Docker 进阶、环境变量、下载调优、网络设置、资源搜索源
 - [桌面集成](docs/DESKTOP.md)：开机自启、桌面快捷方式、端口占用处理
 - [番剧调查与评析](docs/AI-RESEARCH.md)：AI 评析的工作方式与搜索服务配置
-- [媒体库](docs/MEDIA-LIBRARY.md)：媒体库首页与分类、在线播放与进度、字幕、外部播放器、ffmpeg 转封装 / 转码与显卡、AI 刮削、NFO、集数识别与修正
+- [媒体库](docs/MEDIA-LIBRARY.md)：媒体库首页与分类、在线播放与进度、字幕与弹幕、外部播放器、ffmpeg 转封装 / 转码与显卡、AI 刮削、NFO、集数识别与修正
 - [功能说明](docs/FEATURES.md)：与桌面版的功能对照
 - [开发与发布](docs/DEVELOPMENT.md)：源码运行、测试、构建与发布流程
 

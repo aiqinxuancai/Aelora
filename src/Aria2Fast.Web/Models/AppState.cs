@@ -116,6 +116,9 @@ public sealed class LibrarySettings
     public bool Enabled { get; set; } = true;
     public bool FetchMetadata { get; set; } = true;
     public int ScanIntervalMinutes { get; set; } = 60;
+    public bool AutoDanmaku { get; set; }
+    public string DanmakuServer { get; set; } = "";
+    public string DanmakuToken { get; set; } = "";
     /// <summary>Bangumi API root, or a mirror / reverse proxy of it.</summary>
     public string BangumiApiUrl { get; set; } = DefaultBangumiApiUrl;
     /// <summary>

@@ -156,6 +156,30 @@ static class PlaybackTests
                 Throws<FileNotFoundException>(() => service.Player("0000000000000000"));
             });
 
+            Test("Player lists matching local danmaku and keeps each source URL stable", () =>
+            {
+                const string xml = "<i><d p=\"12,1,25,16777215\">弹幕</d></i>";
+                const string json = """[{"time":12,"text":"弹幕"}]""";
+                var folder = Path.Combine(root, "Work");
+                var preferred = Path.Combine(folder, "[G] Work - 01.danmaku.XML");
+                File.WriteAllText(preferred, xml, Encoding.Unicode);
+                File.WriteAllText(Path.Combine(folder, "[G] Work - 01.json"), json);
+                File.WriteAllText(Path.Combine(folder, "[G] Work - 01-other.xml"), xml);
+                using (var large = File.Create(Path.Combine(folder, "[G] Work - 02.xml"))) large.SetLength(10 * 1024 * 1024 + 1);
+                JsonArray Sources(int episode) => System.Text.Json.JsonSerializer.SerializeToNode(service.Player(Id(episode)), StateStore.Json)!["danmaku"]!.AsArray();
+
+                var sources = Sources(1);
+                var prefix = $"/api/library/episodes/{Id(1)}/danmaku/";
+                Check(sources.Count == 2 && sources[0]!["format"]!.ToString() == "xml" && sources[0]!["url"]!.ToString() == prefix + "0");
+                Check(sources[1]!["label"]!.ToString() == "[G] Work - 01.json" && sources[1]!["format"]!.ToString() == "json" && sources[1]!["url"]!.ToString() == prefix + "3");
+                Check(Sources(2).Count == 0 && Sources(3).Count == 0);
+                Check(service.Danmaku(Id(1), 0, CancellationToken.None).GetAwaiter().GetResult() == xml);
+                File.Delete(preferred);
+                Check(Sources(1).Single()!["url"]!.ToString() == prefix + "3");
+                Throws<FileNotFoundException>(() => service.Danmaku(Id(1), 0, CancellationToken.None).GetAwaiter().GetResult());
+                Check(service.Danmaku(Id(1), 3, CancellationToken.None).GetAwaiter().GetResult() == json);
+            });
+
             Test("Progress: watched past 90 %, kept when replayed, cleared by unmarking", () =>
             {
                 Check(!service.Save(Id(1), 100, 1400, null).Watched);

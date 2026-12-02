@@ -37,6 +37,11 @@ TORZNAB_HASHES = (INFO_HASH, '1123456789abcdef0123456789abcdef01234567')
 BGM_AGENTS = []
 MIKAN_IMAGES = []
 MIKAN_CHECKS = []
+DANMAKU_XML = '<i><d p="0.5,1,25,16777215">播放页弹幕</d></i>'
+DANMAKU_PC_XML = '<i><d p="0.5,1,25,16777215">弹弹play 在线弹幕</d></i>'
+DANMAKU_PC_TOKEN = 'danmaku-test-key'
+DANMAKU_PC_VIDEO = 'a1111111-0000-0000-0000-000000000001'
+DANMAKU_PC_REQUESTS = []
 
 
 def bencode(value):
@@ -124,6 +129,8 @@ class Fixtures(BaseHTTPRequestHandler):
 
     def do_GET(self):
         base = f'http://127.0.0.1:{self.server.server_port}'
+        if self.path.startswith(('/danmaku-pc/', '/danmaku-pc-redirect/')):
+            return self.danmaku_pc()
         if self.path == '/subscription-overlap.bin':
             return self.reply_subscription_payload()
         if self.path == '/trackers':
@@ -213,6 +220,32 @@ class Fixtures(BaseHTTPRequestHandler):
             return self.reply(data) if data is not None else self.send_error(404)
         if self.path.startswith('/poster.svg'):
             return self.reply(b'<svg xmlns="http://www.w3.org/2000/svg" width="320" height="480"><rect width="320" height="480" fill="#41645b"/><circle cx="210" cy="160" r="90" fill="#8bbdaf"/><text x="25" y="380" fill="white" font-size="30">Test fixture</text></svg>', 'image/svg+xml')
+        self.send_error(404)
+
+    def danmaku_pc(self):
+        authorization = self.headers.get('Authorization')
+        DANMAKU_PC_REQUESTS.append((self.path, authorization))
+        if authorization != f'Bearer {DANMAKU_PC_TOKEN}':
+            return self.send_error(401)
+        if self.path == '/danmaku-pc-redirect/api/v1/library':
+            self.send_response(302)
+            self.send_header('Location', '/danmaku-pc/api/v1/library')
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
+        if self.path == '/danmaku-pc/api/v1/library':
+            first = '[Fixture] 测试番剧 - 01 [1080p].mkv'
+            second = '[Fixture] 测试番剧 - 02 [1080p].mkv'
+            return self.reply([
+                {'Id': 'a1111111-0000-0000-0000-000000000002', 'Name': first, 'Size': 6},
+                {'Id': DANMAKU_PC_VIDEO, 'Name': first.upper(), 'Size': 5},
+                {'Id': DANMAKU_PC_VIDEO, 'Name': first.upper(), 'Size': 5},
+                {'Id': 'b2222222-0000-0000-0000-000000000001', 'Name': second, 'Size': 5},
+                {'Id': 'b2222222-0000-0000-0000-000000000002', 'Name': second, 'Size': 5},
+                {'Id': 'c3333333-0000-0000-0000-000000000001', 'Name': '[ANi] Search Show - 05 [1080P].mp4', 'Size': 6},
+            ])
+        if self.path == '/danmaku-pc/api/v1/comment/id/' + DANMAKU_PC_VIDEO:
+            return self.reply(DANMAKU_PC_XML.encode(), 'application/xml')
         self.send_error(404)
 
     def do_HEAD(self):
@@ -918,6 +951,7 @@ def check_library(api, fixture, data, base):
         touch(f'测试番剧/Season 1/[Fixture] 测试番剧 - {episode:02d} [1080p].mkv')
     touch('测试番剧/Season 1/[Fixture] 测试番剧 - 03 [1080p].mkv.aria2')  # still downloading
     touch('测试番剧/Season 1/[Fixture] 测试番剧 - 01 [1080p].ass')
+    (downloads / '测试番剧/Season 1/[Fixture] 测试番剧 - 01 [1080p].danmaku.xml').write_text(DANMAKU_XML, encoding='utf-8')
     touch('[ANi] Search Show - 05 [1080P].mp4')
     status = api('/library/scan', 'POST')
     assert status['series'] == 2 and status['episodes'] == 3 and status['lastScan'], status
@@ -954,6 +988,9 @@ def check_library(api, fixture, data, base):
     assert next(s for s in api('/library')['series'] if s['id'] == loose['id'])['manualMatch']
 
     check_playback(api, fixture, base, work, touch)
+    first, second = detail['episodes']
+    unmatched = api('/library/' + loose['id'])['episodes'][0]
+    check_online_danmaku(api, fixture, first['id'], second['id'], unmatched['id'])
 
     # A subscription form opened before the match must not erase it; another Mikan work clears it.
     current = next(s for s in api('/subscriptions') if s['id'] == sub['id'])
@@ -1203,7 +1240,7 @@ def check_play_link(api, fixture):
 
 
 def check_playback(api, fixture, base, work, touch):
-    """Second phase: Range streaming, subtitles, progress, signed links for external players, number corrections and AI recognition."""
+    """Player API: streaming, subtitles, danmaku, progress, signed links, number corrections and AI recognition."""
     detail = api('/library/' + work['id'])
     first, second = detail['episodes'][0], detail['episodes'][1]
     content, headers = api('/library/episodes/' + first['id'] + '/stream', raw=True, headers={'Range': 'bytes=1-3'}, expected=206)
@@ -1214,6 +1251,12 @@ def check_playback(api, fixture, base, work, touch):
     vtt, headers = api(page['subtitles'][0]['url'].removeprefix('/api'), raw=True)
     assert vtt.startswith(b'WEBVTT') and headers['Content-Type'].startswith('text/vtt'), dict(headers)
     api('/library/episodes/' + first['id'] + '/subtitles/5', expected=404)
+    assert [source['format'] for source in page['danmaku']] == ['xml'], page['danmaku']
+    danmaku = page['danmaku'][0]['url']
+    xml, headers = api(danmaku.removeprefix('/api'), raw=True)
+    assert xml.decode() == DANMAKU_XML and headers['Content-Type'].startswith('text/plain'), dict(headers)
+    assert api('/library/episodes/' + second['id'])['danmaku'] == []
+    api('/library/episodes/' + second['id'] + '/danmaku/0', expected=404)
     api('/library/episodes/0123456789abcdef', expected=404)
     api('/library/episodes/0123456789abcdef/stream', expected=404)
 
@@ -1242,7 +1285,7 @@ def check_playback(api, fixture, base, work, touch):
     with request.urlopen(request.Request(base + link['url'], method='HEAD'), timeout=10) as head:
         assert head.status == 200 and head.headers['Content-Length'] == '5'
     token = link['url'].split('/')[2]
-    for bad in ('/media/' + token[:-4] + ('AAAA' if not token.endswith('AAAA') else 'BBBB') + '/x.mkv', '/media/not-a-token/x.mkv', '/api/library/episodes/' + first['id'] + '/stream'):
+    for bad in ('/media/' + token[:-4] + ('AAAA' if not token.endswith('AAAA') else 'BBBB') + '/x.mkv', '/media/not-a-token/x.mkv', '/api/library/episodes/' + first['id'] + '/stream', danmaku):
         try:
             request.urlopen(base + bad, timeout=10)
             raise AssertionError('unauthenticated media access: ' + bad)
@@ -1289,6 +1332,50 @@ def check_playback(api, fixture, base, work, touch):
     assert api('/state')['settings']['publicUrl'] == 'https://media.example/aria2'
     api('/settings', 'PUT', {**config, 'publicUrl': ''})
     print('PASS media playback: Range streaming, subtitles, progress, signed links, Bangumi search, AI and manual episode numbers')
+
+
+def check_online_danmaku(api, fixture, first_id, second_id, unmatched_id):
+    """An opted-in player can fetch only an unambiguous match, without sending its token to the browser."""
+    settings = api('/state')['settings']
+    library = settings['library']
+    assert not library['autoDanmaku'], library
+    first = '/library/episodes/' + first_id
+    second = '/library/episodes/' + second_id
+    online = '/danmaku/online'
+    server = fixture + '/danmaku-pc/'
+    settings_with_server = {**library, 'danmakuServer': server, 'danmakuToken': DANMAKU_PC_TOKEN}
+
+    DANMAKU_PC_REQUESTS.clear()
+    api('/settings', 'PUT', {**settings, 'library': settings_with_server})
+    assert api(first)['onlineDanmaku'] is None
+    api(first + online, expected=404)
+    assert DANMAKU_PC_REQUESTS == []
+
+    enabled = {**settings_with_server, 'autoDanmaku': True}
+    api('/settings', 'PUT', {**settings, 'library': enabled})
+    page = api(first)
+    assert page['onlineDanmaku'] == '/api' + first + online and page['danmaku'], page
+    assert DANMAKU_PC_TOKEN not in json.dumps(page) and DANMAKU_PC_REQUESTS == [], DANMAKU_PC_REQUESTS
+    for _ in range(2):
+        xml, headers = api(first + online, raw=True)
+        assert xml.decode() == DANMAKU_PC_XML and headers['Content-Type'].startswith('text/plain'), dict(headers)
+    api(second + online, expected=404)
+    api('/library/episodes/' + unmatched_id + online, expected=404)
+    bearer = f'Bearer {DANMAKU_PC_TOKEN}'
+    assert DANMAKU_PC_REQUESTS == [
+        ('/danmaku-pc/api/v1/library', bearer), ('/danmaku-pc/api/v1/comment/id/' + DANMAKU_PC_VIDEO, bearer)
+    ], DANMAKU_PC_REQUESTS
+
+    api('/settings', 'PUT', {**settings, 'library': {**enabled, 'danmakuToken': ''}})
+    api(first + online, expected=502)
+    assert DANMAKU_PC_REQUESTS[-1] == ('/danmaku-pc/api/v1/library', None), DANMAKU_PC_REQUESTS
+
+    DANMAKU_PC_REQUESTS.clear()
+    api('/settings', 'PUT', {**settings, 'library': {**enabled, 'danmakuServer': fixture + '/danmaku-pc-redirect/'}})
+    api(first + online, expected=502)
+    assert DANMAKU_PC_REQUESTS == [('/danmaku-pc-redirect/api/v1/library', bearer)], DANMAKU_PC_REQUESTS
+    api('/settings', 'PUT', settings)
+    print('PASS online danmaku: opt-in, exact match, ambiguous match, bearer auth, caching and rejected redirects')
 
 
 def check_env_password():

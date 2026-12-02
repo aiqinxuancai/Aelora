@@ -50,6 +50,13 @@ public static class LibraryEndpoints
         });
         api.MapGet("/library/episodes/{id}/subtitles/{index:int}", (string id, int index, PlaybackService playback) =>
             Results.Text(playback.Subtitle(id, index), "text/vtt; charset=utf-8"));
+        api.MapGet("/library/episodes/{id}/danmaku/{index:int}", async (string id, int index, PlaybackService playback, CancellationToken ct) =>
+            Results.Text(await playback.Danmaku(id, index, ct), "text/plain; charset=utf-8"));
+        api.MapGet("/library/episodes/{id}/danmaku/online", async (string id, PlaybackService playback, OnlineDanmaku danmaku, CancellationToken ct) =>
+        {
+            var (episode, file) = playback.Resolve(id);
+            return Results.Text(await danmaku.Fetch(episode, file, ct), "text/plain; charset=utf-8");
+        });
         api.MapPost("/library/episodes/{id}/progress", (string id, ProgressRequest input, PlaybackService playback) => playback.Save(id, input.Position, input.Duration, input.Watched));
         api.MapPost("/library/episodes/{id}/watched", (string id, WatchedRequest input, PlaybackService playback) => { playback.Mark(id, input.Watched); return Results.Ok(); });
         api.MapPost("/library/episodes/{id}/link", (string id, PlaybackService playback) => playback.Link(id));

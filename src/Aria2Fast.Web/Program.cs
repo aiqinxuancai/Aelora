@@ -48,6 +48,8 @@ builder.Services.AddSingleton<LibraryStore>();
 builder.Services.AddSingleton<PlaybackStore>();
 builder.Services.AddSingleton<MediaLinks>();
 builder.Services.AddSingleton<PlaybackService>();
+builder.Services.AddSingleton<DandanPlayClient>();
+builder.Services.AddSingleton<OnlineDanmaku>();
 builder.Services.AddSingleton<FfmpegService>();
 builder.Services.AddSingleton<FfmpegDownloader>();
 builder.Services.AddSingleton<MediaAnalyzer>();

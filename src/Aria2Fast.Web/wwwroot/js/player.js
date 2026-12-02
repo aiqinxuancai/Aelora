@@ -1,6 +1,7 @@
 import {$,esc,state,api,run} from './core.js';
 import {episodeLabel,episodeNumber,episodeTitle,clock,resumable,externalMenu,bindExternal} from './media.js';
 import {choose,videoSupported,audioSupported,defaultAudio,attachHls,startSession,endSession,describe,codecName,channels} from './stream.js';
+import {danmakuControls,bindDanmaku} from './player-danmaku.js';
 
 const PREFERENCE='aria2fast.subtitle';
 const AUTO_NEXT=8;
@@ -8,13 +9,17 @@ const ENCODERS={copy:'不转码',libx264:'x264 软件编码',h264_nvenc:'NVIDIA 
 
 export async function play(id){
   let d,media;
+  let abandoned=false;
+  state.leave=()=>{abandoned=true;};
   try{
     // Media details need ffprobe (cached after the first time); without ffmpeg the answer comes back at once.
     [d,media]=await Promise.all([api('/library/episodes/'+encodeURIComponent(id)),api('/library/episodes/'+encodeURIComponent(id)+'/media').catch(error=>({available:false,reason:error.message}))]);
   }catch(error){
+    if(abandoned)return;
     $('#content').innerHTML='<a class="back-link" href="#library">← 媒体库</a><div class="callout error">'+esc(error.message)+'<br>如果刚下载完成，媒体库可能还在扫描，请稍后刷新页面。</div>';
     return;
   }
+  if(abandoned)return;
   const info=media?.available?media.info:null;
   const e=d.episode,s=d.series;
   // A movie's videos are its parts and versions, not episodes.
@@ -29,11 +34,11 @@ export async function play(id){
   const chosen=pickTrack(tracks);
   const heights=info?.video?[1080,720,480].filter(h=>h<info.video.height&&(!media.maxHeight||h<=media.maxHeight)):[];
   $('#content').innerHTML='<a class="back-link" href="#library/'+esc(s.id)+'">← '+esc(s.title)+'</a>'+
-    '<div class="player-layout"><div class="player-main"><div class="player-frame"><video id="player" controls playsinline preload="metadata">'+
+    '<div class="player-layout"><div class="player-main"><div class="player-frame"><video id="player" controls controlslist="nofullscreen" playsinline preload="metadata">'+
     tracks.map(t=>'<track kind="subtitles" src="'+esc(t.url)+'" srclang="'+esc(t.language)+'" label="'+esc(t.label+' · '+t.format)+'">').join('')+
-    '</video><div id="player-next" class="player-next" hidden></div></div>'+
+    '</video><div id="player-danmaku-layer" class="player-danmaku-layer" aria-hidden="true"></div><button type="button" id="player-fullscreen" aria-pressed="false">全屏</button><div id="player-next" class="player-next" hidden></div></div>'+
     '<div class="player-bar"><div class="player-title"><div class="eyebrow">'+esc(movie?'电影':s.title+(s.season>1?' · 第 '+s.season+' 季':''))+'</div><h1>'+esc(movie?s.title:episodeTitle(e))+'</h1><p>'+esc(e.name)+'</p><p id="player-media"></p></div>'+
-    '<div class="toolbar player-actions">'+nav(previous,movie?'‹ 上一个':'‹ 上一集')+nav(next,movie?'下一个 ›':'下一集 ›')+
+    '<div class="toolbar player-actions">'+nav(previous,movie?'‹ 上一个':'‹ 上一集')+nav(next,movie?'下一个 ›':'下一集 ›')+danmakuControls+
     (tracks.length||burns.length?'<select id="player-subtitle" aria-label="字幕"><option value="-1">关闭字幕</option>'+tracks.map((t,i)=>'<option value="t'+i+'"'+(i===chosen?' selected':'')+'>'+esc(t.label+' · '+t.format)+'</option>').join('')+
       (burns.length?'<optgroup label="烧录到画面（需要转码）">'+burns.map(b=>'<option value="b:'+esc(b.value)+'">'+esc(b.label)+'</option>').join('')+'</optgroup>':'')+'</select>':'')+
     (info&&info.audio.length>1?'<select id="player-audio" aria-label="音轨">'+info.audio.map(a=>'<option value="'+a.index+'"'+(a===defaultAudio(info)?' selected':'')+'>'+esc(a.label+' · '+codecName(a.codec)+' '+channels(a.channels))+'</option>').join('')+'</select>':'')+
@@ -47,6 +52,31 @@ export async function play(id){
   if(active)list.scrollTop=active.offsetTop-list.clientHeight/3;
 
   const video=$('#player');
+  const frame=video.parentElement;
+  const stopDanmaku=bindDanmaku(video,d.danmaku??[],d.onlineDanmaku);
+  const fullscreen=$('#player-fullscreen');
+  const updateFullscreen=()=>{
+    const on=document.fullscreenElement===frame||frame.classList.contains('player-fullscreen-fallback');
+    fullscreen.setAttribute('aria-pressed',String(on));
+    fullscreen.textContent=on?'退出全屏':'全屏';
+  };
+  async function toggleFullscreen(){
+    if(document.fullscreenElement===frame){
+      await document.exitFullscreen().catch(()=>{});
+      return;
+    }
+    if(frame.classList.contains('player-fullscreen-fallback'))frame.classList.remove('player-fullscreen-fallback');
+    else{
+      try{
+        if(frame.requestFullscreen){await frame.requestFullscreen();return;}
+      }catch{}
+      if(!frame.isConnected)return;
+      frame.classList.add('player-fullscreen-fallback');
+    }
+    updateFullscreen();
+  }
+  fullscreen.onclick=toggleFullscreen;
+  document.addEventListener('fullscreenchange',updateFullscreen);
   let started=false,left=false,saved=0,countdown=0;
   // Events of the old video can still arrive after leaving for the next episode.
   const notice=(html,error=false)=>{if(left)return;$('#player-notice').innerHTML=html?'<div class="callout'+(error?' error':'')+'">'+html+'</div>':'';};
@@ -164,13 +194,14 @@ export async function play(id){
 
   const keys=ev=>{
     if(ev.defaultPrevented||ev.ctrlKey||ev.metaKey||ev.altKey||$('#modal').open)return;
+    if(ev.key==='Escape'&&frame.classList.contains('player-fullscreen-fallback')){toggleFullscreen();return;}
     const target=ev.target;
     if(target.closest?.('input,textarea,select,button,summary,a,[contenteditable]'))return;
     const onVideo=target===video,key=ev.key.toLowerCase();
     // The video's own controls already handle these keys while it has focus.
     if((key===' '||key==='k')&&!(onVideo&&key===' ')){ev.preventDefault();if(video.paused)video.play().catch(()=>{});else video.pause();}
     else if((key==='arrowleft'||key==='arrowright')&&!onVideo){ev.preventDefault();video.currentTime=Math.max(0,video.currentTime+(key==='arrowleft'?-10:10));}
-    else if(key==='f'){ev.preventDefault();if(document.fullscreenElement)document.exitFullscreen();else $('.player-frame').requestFullscreen?.().catch(()=>{});}
+    else if(key==='f'){ev.preventDefault();toggleFullscreen();}
     else if(key==='m')video.muted=!video.muted;
     else if(key==='n'&&next)location.hash='#play/'+next.id;
   };
@@ -181,7 +212,9 @@ export async function play(id){
   state.leave=()=>{
     save({},true);left=true;loads++;clearInterval(countdown);
     document.removeEventListener('keydown',keys);document.removeEventListener('visibilitychange',hidden);window.removeEventListener('pagehide',hidden);
-    if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+    document.removeEventListener('fullscreenchange',updateFullscreen);
+    if(document.fullscreenElement===frame)document.exitFullscreen().catch(()=>{});
+    stopDanmaku();
     // Stop buffering, and let the server stop converting.
     teardown();
   };

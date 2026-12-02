@@ -3,7 +3,7 @@ using Aria2Fast.Web.Models;
 
 namespace Aria2Fast.Web.Services;
 
-/// <summary>Playing library videos: the player page, streaming, subtitles, progress and links for external players.</summary>
+/// <summary>Playing library videos: the player page, streaming, subtitles, danmaku, progress and links for external players.</summary>
 public sealed class PlaybackService(StateStore store, LibraryStore library, PlaybackStore playback, MediaLinks links)
 {
     /// <summary>The episode and its file, which must still be inside its library folder.</summary>
@@ -40,6 +40,8 @@ public sealed class PlaybackService(StateStore store, LibraryStore library, Play
             series = new { series.Id, title = LibraryService.DisplayTitle(series), series.Season, series.Category, poster = LibraryService.PosterUrl(series) },
             stream = $"/api/library/episodes/{id}/stream", type = ContentType(file),
             subtitles = Subtitles.Find(file, episode.Number).Select((t, i) => new { index = i, t.Label, t.Language, t.Format, url = $"/api/library/episodes/{id}/subtitles/{i}" }),
+            danmaku = DanmakuSources.Find(file).Select(source => new { source.Label, source.Format, url = $"/api/library/episodes/{id}/danmaku/{source.Index}" }),
+            onlineDanmaku = OnlineDanmaku.Configured(store.Read().Settings.Library) ? $"/api/library/episodes/{id}/danmaku/online" : null,
             previous = previous?.Id, next = next?.Id,
             episodes = list.Select(e => LibraryService.EpisodeItem(e, series.Metadata, progress))
         };
@@ -62,6 +64,8 @@ public sealed class PlaybackService(StateStore store, LibraryStore library, Play
         if (new FileInfo(path).Length > Subtitles.SizeLimit) throw new ArgumentException("字幕文件超过 10 MB");
         return Subtitles.ToVtt(File.ReadAllBytes(path), Path.GetExtension(path));
     }
+
+    public Task<string> Danmaku(string id, int index, CancellationToken ct) => DanmakuSources.Read(Resolve(id).File, index, ct);
 
     /// <summary>
     /// Past 90 % (the credits) counts as watched. A watched episode stays watched when replayed; only marking it

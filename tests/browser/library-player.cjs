@@ -23,8 +23,18 @@ module.exports=async(page,info,browser)=>{
   fs.copyFileSync(first,path.join(folder,'[Fixture] 测试番剧 - 02 [1080p].webm'));
   fs.writeFileSync(path.join(folder,'[Fixture] 测试番剧 - 01 [1080p].sc.ass'),'\ufeff[Script Info]\nTitle: test\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:30.00,Default,,0,0,0,,{\\an8}简体字幕\\N第二行\n');
   fs.writeFileSync(path.join(folder,'[Fixture] 测试番剧 - 01 [1080p].tc.srt'),'1\n00:00:00,000 --> 00:00:30,000\n<i>繁體字幕</i>\n');
+  fs.writeFileSync(first.replace(/\.webm$/,'.danmaku.xml'),'<i><d p="0.12,1,25,16777215,0,0,0,1">滚动弹幕</d><d p="2.05,5,25,65280,0,0,0,2">&lt;b&gt;顶部弹幕&lt;/b&gt;</d></i>');
+  fs.writeFileSync(first.replace(/\.webm$/,'.json'),JSON.stringify([{time:0.2,text:'另一组弹幕',mode:'top'}]));
   fs.writeFileSync(path.join(downloads,'[ANi] Broken Show - 01 [1080P].mp4'),'not a video');
   const api=async(p,method='GET',data)=>{const r=await page.request.fetch(info.base+'/api'+p,{method,headers:{'X-Aria2Fast':'1'},data});assert(r.ok(),p+' '+r.status());return r.json().catch(()=>null);};
+  const original=(await api('/state')).settings;
+  await api('/settings','PUT',{...original,library:{...original.library,autoDanmaku:true,danmakuServer:info.fixture}});
+  const onlineRoute='**/api/library/episodes/*/danmaku/online';
+  let onlineRequests=0;
+  await page.route(onlineRoute,route=>{
+    onlineRequests++;
+    return route.fulfill({contentType:'text/plain',body:'<i><d p="0.3,5,25,16777215">在线弹幕</d></i>'});
+  });
   // The subscription's Mikan page links Bangumi subject 9001, which has episode titles.
   const sub=await api('/subscriptions','POST',{name:'测试番剧',url:info.fixture+'/RSS/123?group=player',nodeId:'local',namePath:'测试番剧',season:1,mikanId:'123',enabled:false});
   await api('/library/scan','POST');
@@ -88,6 +98,66 @@ module.exports=async(page,info,browser)=>{
   await page.keyboard.press('m');
   assert.equal(await page.evaluate(()=>document.querySelector('#player').muted),true);
 
+  // Sidecars load automatically and the overlay follows the actual video clock.
+  const toggle=page.locator('#player-danmaku');
+  const settings=page.locator('#player-danmaku-settings');
+  const layer=page.locator('#player-danmaku-layer');
+  const comments=layer.locator('.danmaku-comment');
+  async function seek(time){
+    await page.locator('#player').evaluate((video,time)=>{video.currentTime=time;},time);
+    await page.waitForFunction(time=>{const video=document.querySelector('#player');return !video.seeking&&Math.abs(video.currentTime-time)<0.1;},time);
+  }
+  await page.locator('#player-danmaku[aria-pressed=true]').waitFor();
+  assert.equal(await toggle.isEnabled(),true);
+  assert.equal(onlineRequests,0,'A local sidecar has priority over the online source');
+  await seek(0.55);
+  const rolling=comments.filter({hasText:'滚动弹幕'});
+  await rolling.waitFor({state:'attached'});
+  const pausedAt=await rolling.evaluate(el=>el.style.transform);
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  assert.equal(await rolling.evaluate(el=>el.style.transform),pausedAt);
+  await page.locator('#player').evaluate(video=>{video.playbackRate=2;return video.play();});
+  await page.waitForFunction(({position})=>{
+    const rolling=[...document.querySelectorAll('.danmaku-comment')].find(el=>el.textContent==='滚动弹幕');
+    return document.querySelector('#player').currentTime>0.8&&rolling&&rolling.style.transform!==position;
+  },{position:pausedAt});
+  await page.locator('#player').evaluate(video=>{video.pause();video.playbackRate=1;});
+  await seek(0.02);
+  await comments.first().waitFor({state:'detached'});
+  await seek(2.2);
+  const fixed=comments.filter({hasText:'<b>顶部弹幕</b>'});
+  await fixed.waitFor({state:'attached'});
+  assert.equal(await fixed.textContent(),'<b>顶部弹幕</b>');
+  assert.equal(await fixed.locator('b').count(),0);
+  await page.locator('#player-fullscreen').click();
+  await page.waitForFunction(()=>document.fullscreenElement===document.querySelector('.player-frame'));
+  assert.equal(await layer.evaluate(el=>document.fullscreenElement.contains(el)),true);
+  await page.evaluate(()=>document.exitFullscreen());
+  const fullscreen=page.locator('#player-fullscreen');
+  const frame=page.locator('.player-frame');
+  await page.setViewportSize({width:390,height:844});
+  await frame.evaluate(el=>{el.requestFullscreen=undefined;});
+  await fullscreen.click();
+  assert.equal(await frame.evaluate(el=>el.classList.contains('player-fullscreen-fallback')),true);
+  await fixed.waitFor({state:'attached'});
+  await fullscreen.click();
+  assert.equal(await frame.evaluate(el=>el.classList.contains('player-fullscreen-fallback')),false);
+  await frame.evaluate(el=>{delete el.requestFullscreen;});
+  await page.setViewportSize({width:1440,height:1000});
+  await toggle.click();
+  assert.equal(await toggle.getAttribute('aria-pressed'),'false');
+  assert.equal(await comments.count(),0);
+  await toggle.click();
+  await fixed.waitFor({state:'attached'});
+  await settings.locator('summary').click();
+  const sources=page.locator('#player-danmaku-source');
+  const alternate=await sources.locator('option').evaluateAll(options=>options.map(o=>o.value).filter(value=>value.startsWith('/api/')).at(-1));
+  assert(alternate);
+  await sources.selectOption(alternate);
+  await comments.filter({hasText:'另一组弹幕'}).waitFor({state:'attached'});
+  assert.equal(await fixed.count(),0);
+  await settings.locator('summary').click();
+
   // External players: the link opens without logging in; the M3U names the signed link.
   await page.locator('.player-actions .ext-menu summary').click();
   await page.locator('.ext-list [data-m3u]').waitFor();
@@ -112,6 +182,27 @@ module.exports=async(page,info,browser)=>{
   assert.equal(await page.locator('.player-episodes a.active b').innerText(),'第二集');
   assert.match(await page.locator('.player-episodes a').first().innerText(),/✓ 已看/);
   assert.equal(await page.locator('#player-subtitle').count(),0); // no subtitles for episode 2
+  await page.locator('#player').evaluate(video=>video.pause());
+  await seek(0.6);
+  await comments.filter({hasText:'在线弹幕'}).waitFor({state:'attached'});
+  assert.equal(onlineRequests,1,'The second episode has no sidecar and fetches online danmaku');
+  await settings.locator('summary').click();
+  await page.locator('#player-danmaku-file').setInputFiles({
+    name:'本地弹幕.json',mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify([{time:0.3,text:'本地导入弹幕',mode:'bottom'}]))
+  });
+  await comments.filter({hasText:'本地导入弹幕'}).waitFor({state:'attached'});
+  assert.equal(await toggle.isEnabled(),true);
+  assert.equal(await comments.filter({hasText:'在线弹幕'}).count(),0);
+  assert.equal(await comments.filter({hasText:'另一组弹幕'}).count(),0);
+  await page.locator('#player-danmaku-opacity').evaluate(input=>{
+    input.value='50';
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  assert.equal(await layer.evaluate(el=>getComputedStyle(el).opacity),'0.5');
+  await settings.locator('summary').click();
+  await page.unroute(onlineRoute);
+  await api('/settings','PUT',original);
 
   // Back on the wall: continue with episode 2; the first is watched.
   await page.locator('nav a[data-page=library]').click();

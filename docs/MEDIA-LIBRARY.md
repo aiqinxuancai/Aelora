@@ -48,6 +48,7 @@
 - **进度**：播放时每 10 秒、暂停、切到后台和离开页面时保存。下次打开从上次的位置继续（超过 10 秒且不在片尾时），并提供「从头播放」。看过 90% 即算看完；看完的集重看时不会变回未看，只有手动标为未看才会清除。
 - **下一集**：播完后显示下一集，8 秒后自动播放，可以取消。上一集 / 下一集只在同类视频之间切换，特别篇不会插进正片中间。
 - **字幕**：自动加载视频旁的外挂字幕，见下文。字幕选择会记在浏览器里，下次优先选同一种语言。
+- **弹幕**：自动加载视频旁的同名弹幕，也可通过「弹幕设置」从当前设备导入。
 - **快捷键**：空格或 K 播放 / 暂停，← / → 后退 / 前进 10 秒，F 全屏，M 静音，N 下一集。
 - 右侧（手机在下方）是本作品的剧集列表，标出已看和看到哪里。
 
@@ -84,6 +85,23 @@
 浏览器的字幕轨只支持 WebVTT，所以 SRT 和 ASS 会在服务端转换：SRT 的斜体、粗体、下划线会保留；ASS 只保留台词文字、换行和顶部对齐，**样式、字体、位置、特效和卡拉 OK 会丢失**，矢量绘图行会被跳过。需要完整特效时，可以在有 ffmpeg 时选择「烧录到画面」，或用外部播放器。
 
 有 ffmpeg 时，视频**内封的文字字幕**（ASS、SRT 等）也会出现在字幕菜单里，标为「内封」；第一次选用时 ffmpeg 会读一遍整个文件把它们提取出来（同时提取内嵌字体），之后直接使用缓存。图形字幕（PGS、DVD）只能烧录。
+
+## 弹幕
+
+- 对于 `第01话.mkv`，可在同一目录放置 `第01话.danmaku.xml` 或 `第01话.danmaku.json`。也支持 `第01话.xml` 和 `第01话.json`。有多份文件时，可在「弹幕设置」切换来源。
+- 「弹幕设置」也支持导入本机的 UTF-8 XML 或 JSON 文件。导入仅用于本次播放，文件留在浏览器里。单份文件上限为 10 MB。
+- 支持哔哩哔哩格式 XML 的滚动、逆向、顶部及底部弹幕。JSON 可用 `[{"time":12.5,"text":"弹幕内容","mode":"top"}]`，时间单位为秒，省略 `mode` 时使用滚动弹幕。
+- 用播放器的「弹幕」按钮开关显示，可在设置里调整不透明度。开关和不透明度保存在当前浏览器。弹幕按视频时间显示，暂停时会停住，跳转时会按新时间重排。要在全屏时继续显示，请点播放器画面右上角的「全屏」。
+
+### 自动获取在线弹幕
+
+可以从自己配置的弹弹play PC 远程服务按需获取弹幕。
+
+1. 在弹弹play PC 开启「媒体库远程访问」，让它的媒体库也收录并识别同一份视频。确认 Aria2Fast.Web 服务端可以访问弹弹play PC 显示的地址。 [弹弹play 远程访问说明](https://doc.dandanplay.com/function/medialibrary-remote-dandanplay.html)
+2. 在 Aria2Fast 的「设置中心 → 媒体库 → 在线弹幕」填入弹弹play PC 的远程访问地址。如果启用了 API 验证，再填写 API 密钥。勾选启用后保存。
+3. 播放器优先使用同名弹幕文件。缺少同名文件且当前浏览器开启弹幕显示时，播放器会在后台查找同名且大小一致的视频，唯一匹配后自动获取。也可在「弹幕设置」手动请求这个来源。
+
+成功获取的弹幕按视频缓存两小时。查找或获取失败时，播放器继续播放，仍可切换已有来源或导入本地文件。该方式通过自己配置的 PC 端获取弹幕。 [PC 远程访问 API](https://doc.dandanplay.com/open/library-api.html)
 
 ## 转码（ffmpeg，可选）
 
@@ -314,9 +332,11 @@ NFO 包含标题、原名、简介、首播 / 上映日期、年份、评分、�
 | POST | `/api/library/{id}/recognize` | 用 AI 识别未识别集数的视频 |
 | POST | `/api/library/{id}/ai-scrape` | 在后台开始 AI 刮削，返回状态；进度和结果见作品详情的 `aiScrape` |
 | DELETE | `/api/library/{id}/numbers` | 清除整部作品的集数修正，重新按文件名识别 |
-| GET | `/api/library/episodes/{id}` | 播放页数据：视频、字幕列表、上一集 / 下一集、剧集列表 |
+| GET | `/api/library/episodes/{id}` | 播放页数据：视频、字幕列表、弹幕来源、上一集 / 下一集、剧集列表 |
 | GET | `/api/library/episodes/{id}/stream` | 视频文件，支持 Range |
 | GET | `/api/library/episodes/{id}/subtitles/{n}` | 第 n 个外挂字幕，转换为 WebVTT |
+| GET | `/api/library/episodes/{id}/danmaku/{n}` | 读取播放页列出的 XML 或 JSON 弹幕来源 |
+| GET | `/api/library/episodes/{id}/danmaku/online` | 从已配置的弹弹play PC 读取该视频的在线 XML 弹幕 |
 | POST | `/api/library/episodes/{id}/progress` | `{"position": 600, "duration": 1440}` 保存进度；可带 `"watched": true` |
 | POST | `/api/library/episodes/{id}/watched` | `{"watched": false}` 单集标为已看 / 未看 |
 | POST | `/api/library/episodes/{id}/link` | 生成外部播放链接，返回 `url` 和 `expiresAt` |
