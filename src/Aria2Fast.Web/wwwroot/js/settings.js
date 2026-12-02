@@ -1,4 +1,5 @@
 import {desktopSettings,bindDesktopSettings} from './desktop-settings.js';
+import {versionRow} from './update.js';
 import {localTuning,tuningOptions,bindLocalTuning} from './local-tuning.js';
 import {$,esc,state,api,toast,run,modal,closeModal,heading,field,check,bindForm,refreshConfig,formData,time,bytes} from './core.js';
 
@@ -6,7 +7,7 @@ export async function settings(){
   await refreshConfig();const s=state.config.settings;const auth=state.config.auth||{passwordRequired:false,managedByEnv:false};
   $('#content').innerHTML=heading('设置中心','连接你的设备，打造适合自己的下载工作空间。')+'<div class="settings-layout settings-single-page">'+
     '<div class="settings-content"><form id="settings-form">'+
-    '<section class="settings-section" id="general" data-section="general"><div class="section-header"><h2>外观与访问</h2><p class="section-desc">个性化你的工作空间体验</p></div><div class="settings-group"><h4>主题偏好</h4><div class="theme-selector"><label class="theme-option"><input type="radio" name="theme-choice" value="auto" id="theme-auto"><div class="theme-card"><span class="theme-icon">◐</span><strong>跟随系统</strong><small>自动适配</small></div></label><label class="theme-option"><input type="radio" name="theme-choice" value="light" id="theme-light"><div class="theme-card"><span class="theme-icon">☀</span><strong>浅色模式</strong><small>明亮清爽</small></div></label><label class="theme-option"><input type="radio" name="theme-choice" value="dark" id="theme-dark"><div class="theme-card"><span class="theme-icon">☾</span><strong>深色模式</strong><small>护眼舒适</small></div></label></div></div>'+securityGroup(auth)+'</section>'+
+    generalSection(auth,state.config.update)+
     desktopSettings(state.config.desktop)+'<section class="settings-section" id="nodes" data-section="nodes"><div class="section-header"><h2>下载节点</h2><p class="section-desc">管理本地和远程 Aria2 下载节点</p><button type="button" id="new-node" class="header-action">＋ 添加远程节点</button></div><div class="settings-group"><div class="nodes-list" id="nodes">'+state.config.nodes.map(n=>'<div class="node-card"><div class="node-info"><div class="node-header"><strong>'+esc(n.name)+'</strong>'+(n.id==='local'?'<span class="badge '+(state.config.local.running?'success':'')+'">'+( state.config.local.running?'运行中':'未启动')+'</span>':'<span class="badge">远程</span>')+'</div><div class="node-url">'+esc(n.url)+'</div></div><div class="node-actions"><button data-test-node="'+esc(n.id)+'" class="compact">测试连接</button>'+(n.id!=='local'?'<button data-edit-node="'+esc(n.id)+'" class="compact">编辑</button><button data-delete-node="'+esc(n.id)+'" class="compact danger">删除</button>':'<button id="restart-local" class="compact">重启服务</button>')+'</div></div>').join('')+(state.config.local.error?'<div class="callout error">'+esc(state.config.local.error)+'</div>':'')+'</div></div></section>'+
     '<section class="settings-section" id="download" data-section="download"><div class="section-header"><h2>下载设置</h2><p class="section-desc">配置本地 Aria2 和自动订阅</p></div><div class="settings-group"><h4>本地 Aria2 服务</h4><div class="form-grid">'+check('启用服务器本地 Aria2','localEnabled',s.localEnabled)+field('RPC 端口','localRpcPort',s.localRpcPort,'number','min="1024" max="65535"')+field('执行文件路径','aria2Executable',s.aria2Executable,'text','placeholder="留空自动查找"')+field('本地下载目录','downloadDirectory',s.downloadDirectory,'text','required')+'</div></div>'+localTuning(s,state.config.trackers)+'<div class="settings-group"><h4>订阅与网络</h4><div class="form-grid">'+field('订阅检查间隔（分钟）','subscriptionIntervalMinutes',s.subscriptionIntervalMinutes,'number','min="1" max="1440"')+'<div class="full mikan-sites"><label>Mikan 站点（每行一个，靠前的优先）<textarea name="mikanSites" rows="3" required spellcheck="false" autocomplete="off">'+esc((s.mikanSites||[]).join('\n'))+'</textarea></label><div class="mikan-site-status"><div id="mikan-site-status" role="status" aria-live="polite">正在检测站点…</div><button type="button" id="mikan-check" class="compact">重新检测</button></div><p class="hint">程序启动时在后台检测，选用最靠前的可访问站点，修改站点或网络代理并保存后重新检测；访问时直接使用选中的站点，不再逐次检测。番剧日历、详情、海报、搜索、RSS 订阅都通过选中的站点（经网络代理）获取，种子下载失败时依次尝试其他站点。站点中途无法访问时，点「重新检测」即可改用其他站点。</p></div>'+'<div class="full">'+check('由服务端经代理预取种子文件（推荐）','proxyTorrentDownloads',s.proxyTorrentDownloads??true)+'<p class="hint">.torrent 链接与 Torznab 下载链接先由 Web 服务经网络代理下载并校验，站点跳转到磁力链时自动改用磁力链。Mikan 种子始终如此处理。</p></div>'+'<div class="full">'+field('网络代理地址','proxyUrl',s.proxyUrl,'url','placeholder="http://host:port（用于订阅和 AI 请求）"')+'</div></div><p class="hint">修改执行文件、端口或目录后，请先保存设置，然后在节点管理中重启 Aria2 服务。</p></div></section>'+
     sourcesSection(s)+librarySection(s)+
@@ -18,15 +19,15 @@ export async function settings(){
   bindDesktopSettings();
   // Theme setup
   const currentTheme=window.getTheme();$('#theme-'+currentTheme).checked=true;
-  document.querySelectorAll('[name="theme-choice"]').forEach(radio=>radio.onchange=e=>{window.setTheme(e.target.value);$('#theme').value=e.target.value;});
-  const settingsLogout=$('#settings-logout');if(settingsLogout)settingsLogout.onclick=()=>$('#logout').click();
+  document.querySelectorAll('[name="theme-choice"]').forEach(radio=>radio.onchange=e=>window.setTheme(e.target.value));
+  const settingsLogout=$('#settings-logout');if(settingsLogout)settingsLogout.onclick=e=>run(async()=>{await api('/auth/logout','POST');window.dispatchEvent(new Event('auth-expired'));},e.currentTarget);
 
   const save=async()=>{const data=formData($('#settings-form'));const localOptions=tuningOptions(data,state.config.settings.localOptions);const settings={...state.config.settings,...data,localOptions,oss:{autoSync:data.ossAutoSync,intervalMinutes:data.ossIntervalMinutes,endpoint:data.ossEndpoint,bucket:data.ossBucket,accessKeyId:data.ossAccessKeyId,accessKeySecret:data.ossAccessKeySecret,objectKey:data.ossObjectKey}};for(const key of Object.keys(settings))if((key.startsWith('oss')&&key!=='oss')||(key.startsWith('library')&&key!=='library')||key.startsWith('src-'))delete settings[key];
     settings.library={...state.config.settings.library,enabled:data.libraryEnabled,fetchMetadata:data.libraryFetchMetadata,scanIntervalMinutes:data.libraryScanIntervalMinutes,bangumiApiUrl:data.libraryBangumiApiUrl,aiScrape:data.libraryAiScrape,writeNfo:data.libraryWriteNfo,folders:folderSettings(),autoDanmaku:data.libraryAutoDanmaku,danmakuServer:data.libraryDanmakuServer,danmakuToken:data.libraryDanmakuToken,transcoding:data.libraryTranscoding,ffmpegPath:data.libraryFfmpegPath,videoEncoder:data.libraryVideoEncoder,maxHeight:Number(data.libraryMaxHeight),maxTranscodes:data.libraryMaxTranscodes,vaapiDevice:data.libraryVaapiDevice};
     settings.mikanSites=String(data.mikanSites||'').split(/[\s,，]+/).filter(Boolean);settings.animeSources={...state.config.settings.animeSources,...Object.fromEntries(SOURCES.map(([key])=>[key,{enabled:data['src-'+key+'-enabled'],baseUrl:data['src-'+key+'-baseUrl']||''}])),mikan:{enabled:data['src-mikan-enabled'],baseUrl:''}};await api('/settings','PUT',settings);await refreshConfig();markDirty(false);};
   const footer=$('.settings-footer');
   const markDirty=dirty=>{if(!footer.isConnected)return;footer.classList.toggle('dirty',dirty);footer.querySelector('.settings-dirty').hidden=!dirty;};
-  for(const type of ['input','change'])$('#settings-form').addEventListener(type,e=>{if(e.target.name&&e.target.type!=='file')markDirty(true);});
+  for(const type of ['input','change'])$('#settings-form').addEventListener(type,e=>{if(e.target.name&&e.target.type!=='file'&&e.target.name!=='theme-choice')markDirty(true);});
   const showMikan=r=>{const el=$('#mikan-site-status');if(el)el.innerHTML=mikanStatus(r);};
   api('/mikan/sites').then(showMikan).catch(error=>{const el=$('#mikan-site-status');if(el)el.textContent='站点状态读取失败：'+error.message;});
   $('#mikan-check').onclick=e=>run(async()=>{await save();$('#mikan-site-status').textContent='正在检测站点…';const r=await api('/mikan/sites/check','POST');showMikan(r);toast(r.active?'当前使用 '+r.active:'没有可访问的 Mikan 站点',!r.sites.some(x=>x.available));},e.currentTarget);
@@ -126,14 +127,23 @@ export async function settings(){
   };
 }
 
-function securityGroup(auth){
-  if(auth.managedByEnv){
-    return '<div class="settings-group"><h4>安全管理</h4><div class="security-actions"><button type="button" id="settings-logout" class="secondary-action danger-hover"><span>↗</span><div><strong>退出登录</strong><small>从当前设备退出</small></div></button></div><p class="hint" style="margin-top:12px">访问密码当前由环境变量 <code>ARIA2FAST_PASSWORD</code> 管理；如需修改或取消，请调整环境变量后重启服务。</p></div>';
-  }
-  if(auth.passwordRequired){
-    return '<div class="settings-group"><h4>安全管理</h4><div class="security-actions"><button type="button" id="change-password" class="secondary-action"><span>🔒</span><div><strong>修改访问密码</strong><small>更新你的登录密码</small></div></button><button type="button" id="clear-password" class="secondary-action danger-hover"><span>🔓</span><div><strong>取消访问密码</strong><small>关闭登录验证，恢复免密访问</small></div></button><button type="button" id="settings-logout" class="secondary-action danger-hover"><span>↗</span><div><strong>退出登录</strong><small>从当前设备退出</small></div></button></div></div>';
-  }
-  return '<div class="settings-group"><h4>安全管理</h4><div class="security-actions"><button type="button" id="change-password" class="secondary-action"><span>🔒</span><div><strong>设置访问密码</strong><small>开启登录验证，保护管理界面</small></div></button></div><p class="hint" style="margin-top:12px">当前默认无需密码即可访问。如需通过公网或共享网络访问，建议设置访问密码。</p></div>';
+const THEMES=[['auto','◐','跟随系统'],['light','☀','浅色'],['dark','☾','深色']];
+function generalSection(auth,update){
+  const themes='<div class="theme-selector" role="radiogroup" aria-label="外观主题">'+THEMES.map(([value,icon,label])=>'<label class="theme-option"><input type="radio" name="theme-choice" value="'+value+'" id="theme-'+value+'"><span class="theme-card">'+icon+' '+label+'</span></label>').join('')+'</div>';
+  return '<section class="settings-section" id="general" data-section="general"><div class="section-header"><h2>外观与访问</h2><p class="section-desc">主题、访问密码与版本更新</p></div><div class="settings-group settings-rows">'+
+    '<div class="setting-row"><div class="setting-label"><strong>主题</strong><small>仅保存在当前浏览器</small></div>'+themes+'</div>'+
+    passwordRow(auth)+
+    '<div class="setting-row" id="settings-version">'+versionRow(update)+'</div></div></section>';
+}
+
+// Logging out only makes sense with a password; without one the workspace opens directly again.
+function passwordRow(auth){
+  const logout='<button type="button" id="settings-logout" class="compact danger-hover">退出登录</button>';
+  if(auth.managedByEnv)
+    return '<div class="setting-row"><div class="setting-label"><strong>访问密码</strong><small>已由环境变量 <code>ARIA2FAST_PASSWORD</code> 管理，修改后重启服务生效</small></div><div class="row-actions">'+logout+'</div></div>';
+  if(auth.passwordRequired)
+    return '<div class="setting-row"><div class="setting-label"><strong>访问密码</strong><small>已开启登录验证</small></div><div class="row-actions"><button type="button" id="change-password" class="compact">修改访问密码</button><button type="button" id="clear-password" class="compact danger-hover">取消访问密码</button>'+logout+'</div></div>';
+  return '<div class="setting-row"><div class="setting-label"><strong>访问密码</strong><small>未设置，无需登录即可访问。通过公网或共享网络访问时建议设置</small></div><div class="row-actions"><button type="button" id="change-password" class="compact">设置访问密码</button></div></div>';
 }
 
 const SOURCES=[['acgRip','ACG.RIP','https://acg.rip','华语新番与字幕组资源最全，国内直连较好'],['nyaa','Nyaa','https://nyaa.si','全球最大动漫 BT 站：生肉、英字、BD 合集；大陆需代理或镜像'],['dmhy','动漫花园','https://share.dmhy.org','老牌华语综合站，冷门与老番较全；大陆需代理或镜像'],['acgnx','末日动漫','https://share.acgnx.se','动漫花园风格的备用站，域名偶有变化']];

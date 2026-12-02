@@ -9,6 +9,9 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.RateLimiting;
 
+// A downloaded version replacing the installed one runs only the installer, before any host or instance logic.
+if (args.Length > 0 && args[0] == UpdateInstaller.Argument) return UpdateInstaller.Run(args[1..]);
+
 if (OperatingSystem.IsWindows() && (Console.IsOutputRedirected || Console.IsErrorRedirected))
 {
     try { Console.OutputEncoding = new UTF8Encoding(false); }
@@ -20,7 +23,11 @@ var autoStart = args.Contains("--autostart", StringComparer.OrdinalIgnoreCase);
 var server = mac && args.Contains(MacDesktopLauncher.ServerArgument, StringComparer.OrdinalIgnoreCase);
 var explicitLauncher = mac && args.Contains(MacDesktopLauncher.LauncherArgument, StringComparer.OrdinalIgnoreCase);
 var detached = server && args.Contains(MacDesktopLauncher.ChildArgument, StringComparer.OrdinalIgnoreCase);
-var hostArgs = args.Where(arg => !arg.Equals("--autostart", StringComparison.OrdinalIgnoreCase) &&
+// Set by the installer: the page that started the update reloads itself, so the restarted version need not open another tab.
+var updatedFromIndex = Array.FindIndex(args, arg => arg.Equals(UpdateInstaller.UpdatedFromArgument, StringComparison.OrdinalIgnoreCase));
+var updatedFrom = updatedFromIndex >= 0 && updatedFromIndex + 1 < args.Length ? args[updatedFromIndex + 1] : null;
+var hostArgs = args.Where((arg, index) => !arg.Equals("--autostart", StringComparison.OrdinalIgnoreCase) &&
+    (updatedFromIndex < 0 || index != updatedFromIndex && index != updatedFromIndex + 1) &&
     (!mac || !IsMacLaunchArgument(arg))).ToArray();
 var desktopMode = DesktopService.IsDesktop(OperatingSystem.IsWindows() || mac,
     Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER"), Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINERS"),
@@ -41,10 +48,10 @@ try
     var configuredUrls = string.IsNullOrWhiteSpace(configuration["urls"]) ? null : configuration["urls"];
     desktopMode = DesktopService.IsDesktop(OperatingSystem.IsWindows() || mac,
         configuration["DOTNET_RUNNING_IN_CONTAINER"], configuration["DOTNET_RUNNING_IN_CONTAINERS"], configuration["ARIA2FAST_DESKTOP"], File.Exists("/.dockerenv"));
-    var launchContext = new DesktopLaunchContext(configuredUrls, autoStart, !string.IsNullOrWhiteSpace(configuredDataDir));
+    var launchContext = new DesktopLaunchContext(configuredUrls, autoStart, !string.IsNullOrWhiteSpace(configuredDataDir), updatedFrom);
 
     if (mac && desktopMode && !autoStart && !server && (paths.IsMacBundle || explicitLauncher))
-        return MacDesktopLauncher.Run(paths, hostArgs);
+        return MacDesktopLauncher.Run(paths, updatedFrom is null ? hostArgs : [.. hostArgs, UpdateInstaller.UpdatedFromArgument, updatedFrom]);
 
     if (detached) MacShell.DetachFromLauncher();
 
@@ -118,8 +125,18 @@ static async Task<int> RunWebHostAsync(WebApplicationBuilder firstBuilder, WebAp
     for (var portAttempt = 0; ; portAttempt++)
     {
         var builder = portAttempt == 0 ? firstBuilder : WebApplication.CreateBuilder(hostOptions);
-        if (string.IsNullOrWhiteSpace(builder.Configuration["urls"])) builder.WebHost.UseUrls("http://0.0.0.0:8080");
-        if (retryUrls is not null) builder.WebHost.UseUrls(retryUrls);
+        var fixedEndpoints = builder.Configuration.GetSection("Kestrel:Endpoints").GetChildren().Any();
+        var urls = retryUrls ?? (string.IsNullOrWhiteSpace(builder.Configuration["urls"]) ? ListenPorts.DefaultUrls : builder.Configuration["urls"]!);
+        if (!fixedEndpoints)
+        {
+            // Skip ports taken on loopback before starting: cheaper than a failed start, which also restarts aria2,
+            // and it catches programs bound only to 127.0.0.1 that a wildcard bind would not collide with.
+            var (free, skipped) = ListenPorts.SkipOccupied(urls, 99 - portAttempt);
+            if (skipped > 0) Console.WriteLine("监听端口已被其他程序占用，改用：" + free);
+            urls = free;
+            portAttempt += skipped;
+        }
+        builder.WebHost.UseUrls(urls);
         builder.Services.AddSingleton(paths);
         builder.Services.AddSingleton(launchContext);
         builder.Services.AddSingleton(heldLock);
@@ -170,6 +187,8 @@ static async Task<int> RunWebHostAsync(WebApplicationBuilder firstBuilder, WebAp
         builder.Services.AddHostedService(p => p.GetRequiredService<LibraryService>());
         builder.Services.AddSingleton<BackgroundWorker>();
         builder.Services.AddHostedService(p => p.GetRequiredService<BackgroundWorker>());
+        builder.Services.AddSingleton<UpdateService>();
+        builder.Services.AddHostedService(p => p.GetRequiredService<UpdateService>());
         builder.Services.AddMemoryCache();
         builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(paths.DataDirectory, "keys"))).SetApplicationName("Aria2Fast.Web");
         builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
@@ -233,6 +252,7 @@ static async Task<int> RunWebHostAsync(WebApplicationBuilder firstBuilder, WebAp
         api.MapAnime();
         api.MapFiles();
         api.MapLibrary();
+        api.MapUpdates();
         app.Map("/api/{**path}", () => Results.NotFound(new { error = "接口不存在" }));
         app.MapFallbackToFile("index.html");
         app.Lifetime.ApplicationStarted.Register(() =>
@@ -249,9 +269,9 @@ static async Task<int> RunWebHostAsync(WebApplicationBuilder firstBuilder, WebAp
         {
             return 0;
         }
-        catch (Exception error) when (ListenPorts.InUse(error) && portAttempt < 99 && !builder.Configuration.GetSection("Kestrel:Endpoints").GetChildren().Any())
+        catch (Exception error) when (ListenPorts.InUse(error) && portAttempt < 99 && !fixedEndpoints)
         {
-            retryUrls = ListenPorts.Next(builder.Configuration["urls"] ?? "http://0.0.0.0:8080");
+            retryUrls = ListenPorts.Next(urls);
             Console.WriteLine("监听端口被占用，重试：" + retryUrls);
         }
     }

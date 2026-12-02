@@ -139,6 +139,8 @@ class Fixtures(BaseHTTPRequestHandler):
             return self.reply(b'<html>not a tracker list</html>', 'text/html')
         if self.path.startswith('/file'):
             return self.reply(PAYLOAD, 'application/octet-stream')
+        if self.path == '/github/releases/latest':
+            return self.reply(release_fixture(base))
         if self.path == '/':
             MIKAN_CHECKS.append(time.time())  # Only the site check requests the home page in these tests.
             return self.reply((ROOT / 'tests/fixtures/mikan-calendar.html').read_bytes(), 'text/html')
@@ -370,6 +372,14 @@ class Fixtures(BaseHTTPRequestHandler):
         self.reply({'jsonrpc': '2.0', 'id': body.get('id'), 'result': result})
 
 
+def release_fixture(base):
+    """A GitHub "latest release" response; assets use the real package names."""
+    assets = [{'name': name, 'browser_download_url': f'{base}/github/download/{name}', 'size': 1, 'digest': 'sha256:' + '0' * 64}
+              for name in ('Aria2Fast.Web-win-x64.zip', 'Aria2Fast.Web-osx-arm64.dmg', 'Aria2Fast.Web-osx-x64.dmg')]
+    return {'tag_name': 'v1.0.0', 'html_url': f'{base}/github/releases/tag/v1.0.0', 'published_at': '2026-12-01T00:00:00Z',
+            'body': '- 修复若干问题', 'draft': False, 'prerelease': False, 'assets': assets}
+
+
 def free_port():
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
@@ -389,7 +399,9 @@ def start_app(real=False, password=None):
     logs = open(data / 'app.log', 'w', encoding='utf-8')
     port = free_port()
     base = f'http://127.0.0.1:{port}'
-    env = {**os.environ, 'ARIA2FAST_DESKTOP': 'false', 'ARIA2FAST_DATA_DIR': str(data), 'ARIA2FAST_DOWNLOAD_DIR': str(data / 'downloads'), 'ARIA2FAST_LOCAL_ENABLED': str(real).lower(), 'ASPNETCORE_URLS': base, 'ASPNETCORE_ENVIRONMENT': 'Production'}
+    env = {**os.environ, 'ARIA2FAST_DESKTOP': 'false', 'ARIA2FAST_DATA_DIR': str(data), 'ARIA2FAST_DOWNLOAD_DIR': str(data / 'downloads'), 'ARIA2FAST_LOCAL_ENABLED': str(real).lower(), 'ASPNETCORE_URLS': base, 'ASPNETCORE_ENVIRONMENT': 'Production',
+           # Release checks reach the fixture instead of GitHub.
+           'ARIA2FAST_UPDATE_URL': fixture + '/github/releases/latest'}
     if password is None:
         env.pop('ARIA2FAST_PASSWORD', None)
     else:
@@ -1378,6 +1390,19 @@ def check_online_danmaku(api, fixture, first_id, second_id, unmatched_id):
     print('PASS online danmaku: opt-in, exact match, ambiguous match, bearer auth, caching and rejected redirects')
 
 
+def check_updates(api):
+    status = api('/update')
+    assert api('/state')['update']['instance'] == status['instance']
+    assert status['mode'] == 'manual' and status['canInstall'] is False and status['installBlocker'], status
+    assert status['current'] and status['instance'], status
+    checked = api('/update/check', 'POST')
+    assert checked['latest']['version'] == 'v1.0.0' and checked['latest']['notes'] == '- 修复若干问题', checked
+    assert checked['releasesUrl'].endswith('/github/releases/tag/v1.0.0') and not checked['error'], checked
+    # Only desktop builds download or install packages.
+    api('/update/download', 'POST', expected=400)
+    api('/update/install', 'POST', expected=400)
+
+
 def check_env_password():
     _, _, api, cleanup, _ = start_app(False, password=PASSWORD)
     try:
@@ -1413,6 +1438,7 @@ def main():
         api('/auth/login', 'POST', {'password': 'incorrect'}, expected=401)
         api('/auth/login', 'POST', {'password': PASSWORD})
         assert api('/state')['auth'] == {'passwordRequired': True, 'managedByEnv': False}
+        check_updates(api)
 
         node = 'local' if args.real_aria else 'fixture'
         version = api('/nodes/' + node + '/test', 'POST')

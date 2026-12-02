@@ -6,7 +6,8 @@ using Aria2Fast.Web.Infrastructure;
 
 namespace Aria2Fast.Web.Services;
 
-public sealed record DesktopLaunchContext(string? ConfiguredUrls, bool AutoStart, bool CustomDataDirectory);
+/// <param name="UpdatedFrom">The address of the version that installed this one, whose open page reloads itself.</param>
+public sealed record DesktopLaunchContext(string? ConfiguredUrls, bool AutoStart, bool CustomDataDirectory, string? UpdatedFrom = null);
 
 public sealed class DesktopService(IConfiguration config, StateStore store, DesktopLaunchContext launch, IHostApplicationLifetime lifetime,
     InstanceLock instanceLock, MacTrayService? macTray = null)
@@ -43,13 +44,17 @@ public sealed class DesktopService(IConfiguration config, StateStore store, Desk
     {
         BrowserUrl = LocalUrl(addresses);
         if (BrowserUrl is null) return;
-        var shouldOpen = Available && !launch.AutoStart;
+        var shouldOpen = Available && !launch.AutoStart && !SameAddress(launch.UpdatedFrom, BrowserUrl);
         instanceLock.Publish(BrowserUrl, openedBrowser: shouldOpen);
         UrlReady?.Invoke(BrowserUrl);
         if (!shouldOpen) return;
         try { OpenBrowser(BrowserUrl); }
         catch (Exception ex) { store.Log("自动打开浏览器失败：" + ex.Message, "warning"); }
     }
+
+    private static bool SameAddress(string? previous, string current) =>
+        Uri.TryCreate(previous, UriKind.Absolute, out var before) && Uri.TryCreate(current, UriKind.Absolute, out var now)
+        && Uri.Compare(before, now, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0;
 
     public static void OpenBrowser(string url)
     {

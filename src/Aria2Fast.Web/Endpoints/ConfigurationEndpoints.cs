@@ -10,10 +10,10 @@ public static class ConfigurationEndpoints
     public sealed record DesktopFolder(string Target);
     public static void MapConfiguration(this RouteGroupBuilder api)
     {
-        api.MapGet("/state", (StateStore store, LocalAriaService local, SubscriptionService subs, DesktopService desktop, IConfiguration config) =>
+        api.MapGet("/state", (StateStore store, LocalAriaService local, SubscriptionService subs, DesktopService desktop, UpdateService updates, IConfiguration config) =>
         {
             var s = store.Read();
-            return new { s.Nodes, s.SelectedNodeId, s.Settings, s.Notices, desktop = desktop.Status(), local = new { local.Running, local.Error }, trackers = s.Trackers, checking = subs.Checking, auth = AuthEndpoints.Status(store, config) };
+            return new { s.Nodes, s.SelectedNodeId, s.Settings, s.Notices, desktop = desktop.Status(), local = new { local.Running, local.Error }, trackers = s.Trackers, checking = subs.Checking, auth = AuthEndpoints.Status(store, config), update = updates.Status() };
         });
         api.MapPut("/desktop/autostart", (DesktopStartup input, DesktopService desktop) => { desktop.SetAutoStart(input.Enabled); return desktop.Status(); });
         api.MapPost("/desktop/shortcut", async (DesktopService desktop, CancellationToken ct) => new { path = await desktop.CreateShortcut(ct) });

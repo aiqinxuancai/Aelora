@@ -40,7 +40,9 @@
 | `ARIA2FAST_DOWNLOAD_DIR` | 首次运行时的默认本地下载目录 |
 | `ARIA2FAST_LOCAL_ENABLED` | `true` / `false`，启动时覆盖本地引擎开关 |
 | `ARIA2FAST_DESKTOP` | `false` 关闭桌面集成（自动打开浏览器、自启等） |
-| `ASPNETCORE_URLS` | Web 监听地址，默认 `http://0.0.0.0:8080` |
+| `ASPNETCORE_URLS` | Web 监听地址，默认 `http://0.0.0.0:8080`；端口被占用时依次顺延 |
+| `ARIA2FAST_UPDATE_CHECK` | `false` 关闭定时检查新版本（设置页仍可手动检查） |
+| `ARIA2FAST_UPDATE_URL` | 检查新版本使用的 GitHub Release 接口地址，默认本项目的 `releases/latest`，一般无需修改 |
 
 ## Windows / macOS 发行包
 
@@ -51,7 +53,9 @@
 
 打开 DMG 后，将 Aria2Fast Web 拖到「应用程序」，弹出镜像，再双击已安装的应用。使用 ad-hoc 签名的版本如果在首次打开时被阻止，请先对照 Release 的 `SHA256SUMS.txt` 检查包的校验和，然后在「系统设置 → 隐私与安全性」点「仍要打开」。发行包自带 .NET 和 aria2，macOS 也包含所需动态库。
 
-关闭浏览器后，Windows 通过系统托盘、macOS 通过菜单栏继续运行，也可再次双击打开界面。升级前先安全退出程序。Windows 替换程序文件并保留 `data`。macOS 替换「应用程序」中的应用，默认数据仍在 `~/Library/Application Support/Aria2Fast.Web`，下载在其下的 `downloads`。可以从设置中心或菜单栏打开这两个目录。
+关闭浏览器后，Windows 通过系统托盘、macOS 通过菜单栏继续运行，也可再次双击打开界面。
+
+桌面版支持自动更新（见 [桌面集成 · 版本与自动更新](DESKTOP.md#版本与自动更新)）。手动升级时先安全退出程序。Windows 替换程序文件并保留 `data`。macOS 替换「应用程序」中的应用，默认数据仍在 `~/Library/Application Support/Aria2Fast.Web`，下载在其下的 `downloads`。可以从设置中心或菜单栏打开这两个目录。
 
 旧 macOS 平铺版迁移时，退出旧程序，再把解压目录中 `data/` 的内容复制到新数据目录，或使用 `ARIA2FAST_DATA_DIR` 指向旧目录。迁移或移动应用后，如果之前开了自启，请在新应用的设置中心关闭再开启一次，以更新启动路径。其他部署也可以使用数据目录变量指定固定位置。
 

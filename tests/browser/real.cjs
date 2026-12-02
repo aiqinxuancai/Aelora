@@ -29,7 +29,7 @@ const root = path.resolve(__dirname, '../..');
     }
     await page.waitForFunction(() => document.querySelector('#connection-label')?.textContent === '节点已连接');
     assert.equal(await page.locator('#login').isHidden(), true);
-    if (!info.password) assert.equal(await page.locator('#logout').isHidden(), true);
+    assert.equal(await page.locator('#logout').count(), 0);
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
     await page.locator('#quick-add').click();
     await page.locator('#add-form textarea').fill(info.fixture + '/file-mobile-real.bin');

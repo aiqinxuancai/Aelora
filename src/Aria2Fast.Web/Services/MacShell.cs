@@ -59,6 +59,9 @@ public static class MacShell
     public static bool IsOnReadOnlyVolume(string path) =>
         Access(path, WriteAccess) != 0 && Marshal.GetLastPInvokeError() == ReadOnlyFileSystem;
 
+    /// <summary>Whether this user may create and remove entries in the directory, e.g. replace an app in /Applications.</summary>
+    public static bool CanWrite(string path) => Access(path, WriteAccess) == 0;
+
     /// <summary>Points this process's standard output at another open file descriptor.</summary>
     public static void RedirectStandardOutput(int descriptor)
     {

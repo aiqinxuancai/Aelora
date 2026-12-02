@@ -5,6 +5,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>wwwroot/favicon.ico</ApplicationIcon>
+    <!-- Release builds pass the tag (-p:InformationalVersion=v1.2.3); local builds report a development version and never self-update. -->
+    <InformationalVersion Condition="'$(InformationalVersion)' == ''">0.0.0-dev</InformationalVersion>
   </PropertyGroup>
 
   <ItemGroup>

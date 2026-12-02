@@ -10,6 +10,8 @@ Aria2Fast Web 由桌面版 [Aria2Fast](https://github.com/aiqinxuancai/Aria2Fast
 
 然后访问 http://localhost:8080 。
 
+源码构建的版本号为 `0.0.0-dev`（界面显示「开发版」），不会自动更新；Release 构建通过 `-p:InformationalVersion=<tag>` 写入版本号。
+
 源码运行需要自行安装 aria2，或在设置中指定它的执行文件。Windows 可以执行 `scripts/install-aria2.ps1`，默认安装到 Debug 输出目录下的 `aria2` 子目录。Docker 镜像和 GitHub Release 发行包会自动包含 aria2。
 
 ## 测试

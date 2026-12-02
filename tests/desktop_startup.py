@@ -89,3 +89,41 @@ with tempfile.TemporaryDirectory(prefix='aria-desktop-test-') as data, socket.so
             process.terminate()
             process.wait(timeout=15)
             second.close()
+
+# A program bound only to 127.0.0.1 does not collide with a wildcard bind on Windows, yet localhost would reach it.
+# The app must notice it and move to the next port instead of sharing the port with it.
+with tempfile.TemporaryDirectory(prefix='aria-desktop-test-') as data, socket.socket() as loopback:
+    while True:
+        loopback.bind(('127.0.0.1', 0))
+        port = loopback.getsockname()[1]
+        try:
+            with socket.socket() as probe:
+                probe.bind(('0.0.0.0', port + 1))
+            break
+        except OSError:
+            loopback.close()
+            loopback = socket.socket()
+    loopback.listen()
+    env = {**os.environ, 'ARIA2FAST_DATA_DIR': data, 'ARIA2FAST_LOCAL_ENABLED': 'false', 'ARIA2FAST_DESKTOP': 'false',
+           'ARIA2FAST_UPDATE_CHECK': 'false', 'ASPNETCORE_URLS': f'http://0.0.0.0:{port}'}
+    env.pop('ARIA2FAST_PASSWORD', None)
+    with open(Path(data) / 'startup.log', 'w', encoding='utf-8') as log:
+        process = subprocess.Popen(command, env=env, cwd=data if publish else root / 'src/Aria2Fast.Web', stdout=log, stderr=subprocess.STDOUT)
+        try:
+            base = f'http://127.0.0.1:{port + 1}'
+            for attempt in range(150):
+                try:
+                    if urlopen(base + '/healthz', timeout=.3).status == 200:
+                        break
+                except (OSError, http.client.HTTPException):
+                    if process.poll() is not None:
+                        raise AssertionError(Path(data, 'startup.log').read_text(encoding='utf-8'))
+                    time.sleep(.1)
+            else:
+                raise AssertionError(Path(data, 'startup.log').read_text(encoding='utf-8'))
+            info = json.loads((Path(data) / '.instance.json').read_text(encoding='utf-8'))
+            assert info['url'] == f'http://localhost:{port + 1}/', info
+            print('PASS port taken only on loopback is skipped before binding the wildcard address')
+        finally:
+            process.terminate()
+            process.wait(timeout=15)

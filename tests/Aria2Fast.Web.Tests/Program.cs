@@ -93,6 +93,90 @@ Test("Port increments preserve hosts and reject exhaustion", () =>
     Assert(!ListenPorts.InUse(new IOException("unrelated failure")));
     Assert(ListenPorts.InUse(new IOException("wrapped", new Microsoft.AspNetCore.Connections.AddressInUseException("busy"))));
 });
+Test("Ports taken on loopback are skipped before binding, for wildcard, localhost and loopback hosts only", () =>
+{
+    Assert(ListenPorts.LoopbackPorts("http://0.0.0.0:8080;http://*:81;http://+:82;http://[::]:83;http://localhost:84;http://127.0.0.2:85;http://[::1]:86;http://192.168.1.2:87")
+        .SequenceEqual([8080, 81, 82, 83, 84, 85, 86]));
+    var taken = new HashSet<int> { 8080, 8081 };
+    Assert(ListenPorts.SkipOccupied("http://0.0.0.0:8080", 99, taken.Contains) == ("http://0.0.0.0:8082", 2));
+    Assert(ListenPorts.SkipOccupied("http://0.0.0.0:8080", 1, taken.Contains) == ("http://0.0.0.0:8081", 1));
+    Assert(ListenPorts.SkipOccupied("http://192.168.1.2:8080", 99, taken.Contains) == ("http://192.168.1.2:8080", 0));
+    var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+    listener.Start();
+    var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+    try { Assert(ListenPorts.LoopbackInUse(port)); }
+    finally { listener.Stop(); }
+    Assert(!ListenPorts.LoopbackInUse(port));
+});
+Test("Release versions parse tags, ignore build metadata and order prereleases before releases", () =>
+{
+    Assert(AppVersion.Parse("v1.2.3+abc123")! is { Text: "1.2.3", IsPrerelease: false, Display: "v1.2.3" });
+    Assert(AppVersion.Parse("1.2")!.Text == "1.2.0" && AppVersion.Parse("v2")!.Text == "2.0.0");
+    Assert(AppVersion.Parse("v1.3.0-beta.1")! is { Label: "beta.1", IsPrerelease: true });
+    Assert(AppVersion.Parse("0.0.0-dev+abc")!.IsDevelopment && AppVersion.Parse("0.0.0-dev")!.Display == "开发版");
+    Assert(AppVersion.Parse("nightly") is null && AppVersion.Parse("") is null && AppVersion.Parse("v1.2.3.4") is null);
+    Assert(AppVersion.Parse("v1.2.3")!.IsOlderThan(AppVersion.Parse("v1.10.0")!));
+    Assert(!AppVersion.Parse("v1.10.0")!.IsOlderThan(AppVersion.Parse("v1.9.9")!));
+    Assert(AppVersion.Parse("v1.3.0-beta.1")!.IsOlderThan(AppVersion.Parse("v1.3.0")!));
+    Assert(!AppVersion.Parse("v1.3.0")!.IsOlderThan(AppVersion.Parse("v1.3.0")!));
+    Assert(AppVersion.Current is not null);
+});
+Test("Update checks read the GitHub release, its digests and the package for each system", () =>
+{
+    var digest = new string('a', 64);
+    var json = """{"tag_name":"v1.4.0","html_url":"https://github.com/x/y/releases/tag/v1.4.0","published_at":"2026-12-01T08:00:00Z","body":"notes","draft":false,"prerelease":false,"assets":[""" +
+        """{"name":"Aria2Fast.Web-win-x64.zip","browser_download_url":"https://github.com/x/y/releases/download/v1.4.0/Aria2Fast.Web-win-x64.zip","size":10,"digest":"sha256:""" + digest + "\"}," +
+        """{"name":"SHA256SUMS.txt","browser_download_url":"https://github.com/x/y/releases/download/v1.4.0/SHA256SUMS.txt","size":1},""" +
+        """{"name":"bad","browser_download_url":"file:///etc/passwd","size":1}]}""";
+    var release = UpdateService.ParseRelease(json)!;
+    Assert(release.Version.Text == "1.4.0" && release.Notes == "notes" && release.Published!.Value.Year == 2026);
+    Assert(release.Assets.Count == 2 && release.Assets[0].Sha256 == digest.ToUpperInvariant() && release.Assets[1].Sha256 is null);
+    Assert(UpdateService.ParseRelease(json.Replace("\"prerelease\":false", "\"prerelease\":true")) is null);
+    Assert(UpdateService.ParseRelease(json.Replace("v1.4.0\",\"html", "nightly\",\"html")) is null);
+    var sums = digest + "  Aria2Fast.Web-win-x64.zip\n" + new string('b', 64) + " *Aria2Fast.Web-osx-arm64.dmg\n";
+    Assert(UpdateService.ChecksumFor(sums, "Aria2Fast.Web-osx-arm64.dmg") == new string('B', 64));
+    Assert(UpdateService.ChecksumFor(sums, "Aria2Fast.Web-osx-x64.dmg") is null);
+    var arch = System.Runtime.InteropServices.Architecture.Arm64;
+    Assert(UpdateService.PackageName(arch, windows: true, mac: false) == "Aria2Fast.Web-win-x64.zip");
+    Assert(UpdateService.PackageName(arch, windows: false, mac: true) == "Aria2Fast.Web-osx-arm64.dmg");
+    Assert(UpdateService.PackageName(System.Runtime.InteropServices.Architecture.X64, windows: false, mac: true) == "Aria2Fast.Web-osx-x64.dmg");
+    Assert(UpdateService.PackageName(arch, windows: false, mac: false) is null);
+});
+Test("Installing an update replaces program files, keeps data and settings, and restores everything on failure", () =>
+{
+    var root = Directory.CreateTempSubdirectory("aria2fast-update-");
+    try
+    {
+        string Path(params string[] parts) => System.IO.Path.Combine([root.FullName, .. parts]);
+        void Write(string file, string text) { Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file)!); File.WriteAllText(file, text); }
+        Write(Path("app", "Aria2Fast.Web.exe"), "old");
+        Write(Path("app", "wwwroot", "index.html"), "old");
+        Write(Path("app", "wwwroot", "stale.js"), "old");
+        Write(Path("app", "appsettings.json"), "user");
+        Write(Path("app", "data", "state.json"), "keep");
+        Write(Path("new", "Aria2Fast.Web.exe"), "new");
+        Write(Path("new", "wwwroot", "index.html"), "new");
+        Write(Path("new", "appsettings.json"), "default");
+        Write(Path("new", "aria2", "aria2c.exe"), "new");
+        Write(Path("new", "data", "unexpected.txt"), "no");
+        var log = new List<string>();
+        UpdateInstaller.ReplaceFiles(Path("new"), Path("app"), log.Add);
+        Assert(File.ReadAllText(Path("app", "Aria2Fast.Web.exe")) == "new" && File.ReadAllText(Path("app", "wwwroot", "index.html")) == "new");
+        Assert(!File.Exists(Path("app", "wwwroot", "stale.js")) && File.ReadAllText(Path("app", "aria2", "aria2c.exe")) == "new");
+        Assert(File.ReadAllText(Path("app", "appsettings.json")) == "user" && File.ReadAllText(Path("app", "data", "state.json")) == "keep");
+        Assert(!File.Exists(Path("app", "data", "unexpected.txt")) && !Directory.Exists(Path("app", ".update-backup")) && log.Count == 0);
+
+        // A file that cannot be read stops the copy part-way; every replaced entry must come back.
+        Write(Path("newer", "Aria2Fast.Web.exe"), "newer");
+        Write(Path("newer", "wwwroot", "index.html"), "newer");
+        Write(Path("newer", "zz-locked.txt"), "locked");
+        using (new FileStream(Path("newer", "zz-locked.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Throws<IOException>(() => UpdateInstaller.ReplaceFiles(Path("newer"), Path("app"), log.Add));
+        Assert(File.ReadAllText(Path("app", "Aria2Fast.Web.exe")) == "new" && File.ReadAllText(Path("app", "wwwroot", "index.html")) == "new");
+        Assert(!File.Exists(Path("app", "zz-locked.txt")) && !Directory.Exists(Path("app", ".update-backup")) && log.Count == 1);
+    }
+    finally { root.Delete(recursive: true); }
+});
 Test("macOS startup preserves arguments as XML data and runs without Terminal", () =>
 {
     var xml = System.Xml.Linq.XDocument.Parse(DesktopService.LaunchAgent(["/Apps/A & B/Aria2Fast.Web", "--urls", "http://localhost:8080"], "/Apps/A & B", "/data"));

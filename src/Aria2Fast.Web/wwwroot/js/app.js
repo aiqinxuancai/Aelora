@@ -7,6 +7,7 @@ import {settings} from './settings.js';
 import {library} from './library.js';
 import {play} from './player.js';
 import {bindBackdropClose} from './dialog-events.js';
+import {render as renderUpdate} from './update.js';
 const names={downloads:'下载任务',subscriptions:'我的订阅',anime:'发现番剧',library:'媒体库',play:'正在播放',activity:'活动记录',settings:'设置中心'};
 function noticeMarkup(n){return '<div class="log-row"><time>'+time(n.time)+'</time><span class="badge '+esc(n.level)+'">'+esc(({success:'成功',info:'信息',warning:'提醒',error:'失败'})[n.level]||n.level)+'</span>'+(n.details?'<details><summary>'+esc(n.message)+'</summary><div class="notice-details">'+esc(n.details)+'</div></details>':'<span>'+esc(n.message)+'</span>')+'</div>';}
 let authenticated=false;
@@ -15,15 +16,15 @@ async function render(){if(!authenticated)return;const [page,...rest]=(location.
 async function enter(){await refreshConfig();authenticated=true;monitorReviews(true);$('#login').hidden=true;$('#shell').hidden=false;await render();}
 function login(){authenticated=false;state.leave?.();state.leave=null;monitorReviews(false);$('#shell').hidden=true;$('#login').hidden=false;$('#modal').close();$('#login-error').textContent='';$('#login-form input').focus();}
 $('#login-form').addEventListener('submit',e=>{e.preventDefault();run(async()=>{try{await api('/auth/login','POST',{password:new FormData(e.target).get('password')});e.target.reset();$('#login-error').textContent='';await enter();}catch(error){$('#login-error').textContent=error.message;}},e.target.querySelector('button'));});
-$('#theme').value=window.getTheme();$('#theme').addEventListener('change',e=>window.setTheme(e.target.value));
 $('#modal-close').addEventListener('click',()=>$('#modal').close());
 bindBackdropClose($('#modal'));
 $('#quick-add').addEventListener('click',()=>addTask());
-$('#logout').addEventListener('click',()=>run(async()=>{await api('/auth/logout','POST');login();}));
 $('#node-select').addEventListener('change',e=>run(async()=>{await api('/nodes/'+encodeURIComponent(e.target.value)+'/select','POST');state.selected.clear();await refreshConfig();await render();}));
 window.addEventListener('hashchange',()=>run(render));window.addEventListener('auth-expired',login);
 let polling=false;
 setInterval(async()=>{if(!authenticated||document.hidden||state.page!=='downloads'||$('#modal').open||polling)return;polling=true;try{await refreshTasks();}finally{polling=false;}},4000);
+// Keeps the sidebar version line current; the status is cached on the server, which checks GitHub on its own schedule.
+setInterval(async()=>{if(!authenticated||document.hidden)return;try{renderUpdate(await api('/update'));}catch{}},60000);
 run(async()=>{const auth=await api('/auth');if(auth.authenticated)await enter();else login();});
 
 let activityRefreshing=false;

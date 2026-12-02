@@ -65,6 +65,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Desktop startup and port retry test failed' }
           python tests/real_downloads.py
           if ($LASTEXITCODE -ne 0) { throw 'Real download and session recovery tests failed' }
+      - name: Verify Windows self-update
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TEST_PUBLISH_DIR: ${{ github.workspace }}/artifacts/publish
+        run: |
+          python tests/desktop_update.py
+          if ($LASTEXITCODE -ne 0) { throw 'Self-update test failed' }
       - name: Upload real download test evidence
         if: always()
         uses: actions/upload-artifact@v4

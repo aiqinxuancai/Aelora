@@ -27,6 +27,8 @@ public sealed class WebSettings : IJsonOnDeserialized
     public int LocalBtPort { get; set; } = 16888;
     public int LocalDhtPort { get; set; } = 16888;
     public bool TrackerAutoUpdate { get; set; }
+    /// <summary>Desktop builds download a newer release in the background; installing it still waits for the user.</summary>
+    public bool AutoDownloadUpdates { get; set; } = true;
     public string TrackerSources { get; set; } = "https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_best.txt";
     public int TrackerUpdateHours { get; set; } = 24;
     public string DownloadDirectory { get; set; } = "";
