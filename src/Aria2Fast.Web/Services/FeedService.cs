@@ -34,7 +34,8 @@ public sealed partial class FeedService(HttpGateway http, StateStore store, Mika
         var result = new List<FeedItem>();
         foreach (var entry in doc.Descendants().Where(n => n.Name.LocalName is "item" or "entry").Take(3000))
             if (ParseEntry(entry, root) is { } item) result.Add(item);
-        var title = doc.Descendants().FirstOrDefault(x => x.Name.LocalName == "title")?.Value ?? "RSS";
+        var channel = doc.Root?.Name.LocalName == "feed" ? doc.Root : doc.Root?.Elements().FirstOrDefault(x => x.Name.LocalName == "channel");
+        var title = channel?.Elements().FirstOrDefault(x => x.Name.LocalName == "title")?.Value ?? "RSS";
         return new(title, result.DistinctBy(x => x.Key).ToList());
     }
 

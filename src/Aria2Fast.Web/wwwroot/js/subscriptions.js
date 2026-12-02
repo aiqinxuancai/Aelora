@@ -1,4 +1,5 @@
 import {directoryField,bindDirectory,rememberDirectory,previewDialog} from './directory-picker.js';
+import {autofillButton,bindAutofill} from './subscription-autofill.js';
 import {$,esc,state,api,toast,run,modal,closeModal,heading,empty,field,check,bindForm,nodeOptions,time,maskSecrets,bytes} from './core.js';
 let list=[];
 let removeMenuListeners=()=>{};
@@ -215,11 +216,22 @@ function regexOptions(form){
 }
 
 export function editSubscription(source={}){
-  const s={name:'',url:'',nodeId:state.config.selectedNodeId,directory:'',namePath:'',season:0,filter:'',excludeFilter:'',isFilterRegex:false,autoDir:false,enabled:true,skipExisting:false,...source};
-  modal(source.id?'编辑订阅':'添加订阅','<form id="sub-form"><div class="form-grid">'+field('订阅名称','name',s.name,'text','maxlength="120" placeholder="留空则根据订阅源自动生成"')+'<label>下载节点<select name="nodeId">'+nodeOptions(s.nodeId)+'</select></label><div class="full">'+field('RSS / Atom 地址','url',s.url,'url','required')+'</div>'+'<div class="full subscription-directory">'+directoryField('下载目录',s.directory)+'<div class="hint directory-path"><span data-final-directory></span><span data-ai-path-note hidden>（AI 作品名将在每条资源下载时确定）</span></div></div>'+field('作品目录名','namePath',s.namePath)+field('季度（0 = 不分季）','season',s.season,'number','min="0" max="999"')+'<div class="full form-grid">'+filterField('包含关键词（多个用 | 分隔）','filter',s.filter,'isFilterRegex',s.isFilterRegex)+filterField('排除关键词','excludeFilter',s.excludeFilter,'isExcludeFilterRegex',s.isExcludeFilterRegex??s.isFilterRegex)+'</div><div class="full stack">'+check('AI 按作品分目录', 'autoDir',s.autoDir)+check('启用自动检查','enabled',s.enabled)+(!source.id?check('仅追更：首次检查跳过已有资源，不下载','skipExisting',s.skipExisting):'')+'</div></div><div class="form-actions"><button type="button" id="preview-sub">预览匹配</button><button type="submit" class="primary">保存订阅</button></div></form>');
+  const s={name:'',url:'',nodeId:state.config.selectedNodeId,directory:'',namePath:'',season:0,filter:'',excludeFilter:'',isFilterRegex:false,enabled:true,skipExisting:false,...source,autoDir:false};
+  modal(source.id?'编辑订阅':'添加订阅','<form id="sub-form"><div class="form-grid">'+field('订阅名称','name',s.name,'text','maxlength="120" placeholder="留空则根据订阅源自动生成"')+'<label>下载节点<select name="nodeId">'+nodeOptions(s.nodeId)+'</select></label><div class="full sub-feed-field">'+field('RSS / Atom 地址','url',s.url,'url','required')+autofillButton()+'</div>'+'<div class="full subscription-directory">'+directoryField('下载目录',s.directory)+'<div class="hint directory-path"><span data-final-directory></span></div></div>'+field('作品目录名','namePath',s.namePath)+field('季度（0 = 不分季）','season',s.season,'number','min="0" max="999"')+'<div class="full form-grid">'+filterField('包含关键词（多个用 | 分隔）','filter',s.filter,'isFilterRegex',s.isFilterRegex)+filterField('排除关键词','excludeFilter',s.excludeFilter,'isExcludeFilterRegex',s.isExcludeFilterRegex??s.isFilterRegex)+'</div><div class="full stack">'+check('启用自动检查','enabled',s.enabled)+(!source.id?check('仅追更：首次检查跳过已有资源，不下载','skipExisting',s.skipExisting):'')+'</div></div><div class="form-actions"><button type="button" id="preview-sub">预览匹配</button><button type="submit" class="primary">保存订阅</button></div></form>');
   bindDirectory($('#sub-form'),true);
+  bindAutofill($('#sub-form'));
   $('#sub-form').querySelectorAll('[data-regex]').forEach(button=>button.onclick=()=>button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed')!=='true')));
+  let previewing=false;
   async function preview(data,confirmSave=false){
+    const form=$('#sub-form');
+    if(previewing||form.dataset.aiFilling)return false;
+    previewing=true;
+    form.dataset.previewing='true';
+    form.querySelector('#sub-ai-fill').disabled=true;
+    try{return await showPreview(data,confirmSave);}
+    finally{previewing=false;delete form.dataset.previewing;form.dispatchEvent(new Event('subscription-idle'));}
+  }
+  async function showPreview(data,confirmSave){
     const form=$('#sub-form');
     const result=await api('/subscriptions/preview','POST',data);
     if(!form.isConnected||!$('#modal').open)return false;
@@ -239,7 +251,7 @@ export function editSubscription(source={}){
           ?'<label class="check"><input type="checkbox" data-use-feed-name checked><span>使用「<strong>'+esc(suggested)+'</strong>」作为作品目录名</span></label><p class="hint">取消勾选将保持作品目录名留空。</p>'
           :'<p class="hint">未能从 RSS 名称生成有效的目录名。确认后将保持留空，也可以返回手动填写。</p>')
         :'<p><strong>确认下载目录</strong></p>')+
-        '<p class="hint">最终下载路径'+(data.autoDir?'（AI 作品名将在下载时确定）':'')+'</p><output data-save-directory aria-live="polite">'+esc(suggested?result.directory.suggested:result.directory.current)+'</output></section>';
+        '<p class="hint">最终下载路径</p><output data-save-directory aria-live="polite">'+esc(suggested?result.directory.suggested:result.directory.current)+'</output></section>';
     }
     const confirmation=previewDialog('订阅匹配预览',directory+'<p class="hint preview-summary">'+esc(result.title)+' · '+matched.length+' / '+result.items.length+' 条匹配</p><div class="file-list preview-list">'+content+'</div>',confirmSave?'确认保存订阅':'');
     const choice=$('#feed-preview [data-use-feed-name]');

@@ -4,6 +4,7 @@ const path=require('node:path');
 
 // Subscription posters, names from the feed, the delete dialog, and the Mikan site list with the floating save bar.
 module.exports=async function verifySubscriptionManagement(page,fixture,data){
+  await require('./subscription-directory.cjs')(page,fixture);
   const create=body=>page.evaluate(async body=>{
     const r=await fetch('/api/subscriptions',{method:'POST',headers:{'Content-Type':'application/json','X-Aria2Fast':'1'},body:JSON.stringify(body)});
     if(!r.ok)throw new Error(await r.text());

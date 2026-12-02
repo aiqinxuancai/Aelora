@@ -37,6 +37,7 @@ TORZNAB_HASHES = (INFO_HASH, '1123456789abcdef0123456789abcdef01234567')
 BGM_AGENTS = []
 MIKAN_IMAGES = []
 MIKAN_CHECKS = []
+SUBSCRIPTION_AUTOFILL_REQUESTS = []
 DANMAKU_XML = '<i><d p="0.5,1,25,16777215">播放页弹幕</d></i>'
 DANMAKU_PC_XML = '<i><d p="0.5,1,25,16777215">弹弹play 在线弹幕</d></i>'
 DANMAKU_PC_TOKEN = 'danmaku-test-key'
@@ -315,6 +316,11 @@ class Fixtures(BaseHTTPRequestHandler):
             self.send_error(401, 'Invalid test credentials')
             return
         ai_text = '连接成功'
+        if 'RSS 订阅信息整理助手' in json.dumps(body, ensure_ascii=False):
+            SUBSCRIPTION_AUTOFILL_REQUESTS.append({'path': self.path, 'body': body, 'headers': dict(self.headers)})
+            ai_text = json.dumps({'namePath': '补全/作品:测试', 'season': 2, 'name': '补全作品 第二季 · Fixture'}, ensure_ascii=False)
+            if 'autofill-incomplete' in self.path or 'autofill-incomplete' in json.dumps(body):
+                ai_text = '{"namePath":"部分结果","season":2}'
         if '番剧调查 Agent' in json.dumps(body, ensure_ascii=False):
             ai_text = json.dumps({'action': 'finish', 'score': None, 'overview': '作品概况', 'originalWork': '原作资料尚未核实', 'adaptation': '改编资料尚未核实', 'review': '测试评析', 'recommendation': '建议参考官方信息', 'caveats': '未联网核实'}, ensure_ascii=False)
         if '媒体库刮削 Agent' in json.dumps(body, ensure_ascii=False):
@@ -1486,6 +1492,21 @@ def main():
             check_subscription_dedup(api, fixture, node)
         preview = api('/subscriptions/preview', 'POST', {'url': fixture + '/feed', 'filter': '1080p', 'isFilterRegex': False})
         assert preview['items'][0]['matches']
+        assert preview['suggestedName'] == preview['suggestedNamePath'] == '测试订阅' and preview['directory'] is None, preview
+        before_preview = api('/subscriptions')
+        path_preview = api('/subscriptions/preview', 'POST', {'url': fixture + '/feed', 'nodeId': node, 'directory': 'D:\\Downloads\\', 'season': 2, 'autoDir': True})
+        assert path_preview['directory'] == {'current': 'D:\\Downloads/{AI 识别的作品名}/Season 2', 'suggested': 'D:\\Downloads/测试订阅/{AI 识别的作品名}/Season 2'}, path_preview
+        path_preview = api('/subscriptions/preview', 'POST', {'url': fixture + '/feed', 'nodeId': node, 'namePath': '手填:作品', 'season': 1})
+        assert path_preview['suggestedNamePath'] is None and path_preview['directory']['suggested'] is None, path_preview
+        assert path_preview['directory']['current'] == directory.rstrip('/\\') + '/手填_作品/Season 1', path_preview
+        path_preview = api('/subscriptions/preview', 'POST', {'url': fixture + '/feed', 'nodeId': 'local'})
+        assert path_preview['directory']['current'] == api('/state')['settings']['downloadDirectory'], path_preview
+        if not args.real_aria:
+            path_preview = api('/subscriptions/preview', 'POST', {'url': fixture + '/feed', 'nodeId': 'engine-default'})
+            assert path_preview['directory']['suggested'] == '/engine-default/测试订阅', path_preview
+        api('/subscriptions/preview', 'POST', {'url': fixture + '/feed', 'nodeId': node, 'namePath': '..'}, expected=400)
+        api('/subscriptions/preview', 'POST', {'url': fixture + '/feed', 'nodeId': node, 'season': -1}, expected=400)
+        assert api('/subscriptions') == before_preview, 'Preview must not create or update subscriptions'
         excluded = api('/subscriptions/preview', 'POST', {'url': fixture + '/feed', 'filter': '1080p', 'excludeFilter': '1080p', 'isFilterRegex': False})
         assert not excluded['items'][0]['matches']
         sub = api('/subscriptions', 'POST', {'name': '测试番剧', 'url': fixture + '/feed', 'nodeId': node, 'skipExisting': True, 'filter': '1080p'})
@@ -1524,12 +1545,23 @@ def main():
         assert unpublished_with_summary['name'] == '周日待发布 & 新番', unpublished_with_summary
         assert unpublished_with_summary['summary'] == '尚未发布作品的真实简介。' and unpublished_with_summary['groups'] == [], unpublished_with_summary
         assert api('/anime/123/badges') == {'groupCount': 7, 'updatedGroups': 7, 'latestEpisode': 7, 'hot': 'purple'}
+        subscription_snapshot = api('/subscriptions')
+        # The model must be configured before attempting any RSS request.
+        unavailable = api('/subscriptions/autofill', 'POST', {'url': fixture + '/not-a-feed'}, expected=400)
+        assert 'AI' in unavailable['error'], unavailable
         for protocol in ['OpenAIChatCompletions', 'OpenAIResponses', 'Claude', 'Gemini']:
             config = api('/state')['settings']
             config['aiProfiles'] = [{'id': 'test-ai', 'name': protocol, 'protocol': protocol, 'baseUrl': fixture, 'modelName': 'test', 'apiKey': 'test'}]
             config['selectedAiId'] = 'test-ai'
             api('/settings', 'PUT', config)
             assert api('/ai/test', 'POST')['text'] == '连接成功'
+            filled = api('/subscriptions/autofill', 'POST', {'url': fixture + '/feed?private=keep-local'})
+            assert filled == {'namePath': '补全_作品_测试', 'season': 2, 'name': '补全作品 第二季 · Fixture'}, filled
+            sent = SUBSCRIPTION_AUTOFILL_REQUESTS[-1]
+            serialized = json.dumps(sent['body'])
+            assert 'feedTitle' in serialized and 'releaseTitles' in serialized, sent
+            assert 'keep-local' not in serialized and fixture not in serialized, sent
+            assert api('/subscriptions') == subscription_snapshot, 'AI filling must not save or alter subscriptions'
             config['autoReview'] = True
             api('/settings', 'PUT', config)
             review = api('/anime/123/review?refresh=true', 'POST')
@@ -1543,6 +1575,16 @@ def main():
 
             assert api('/anime/123?generateAi=false')['review'] == review
             assert api('/anime/123/review', 'POST') == review
+        config['aiProfiles'] = []
+        config['selectedAiId'] = 'removed-model'
+        api('/settings', 'PUT', config)
+        assert len(SUBSCRIPTION_AUTOFILL_REQUESTS) == 4
+        config['aiProfiles'] = [{'id': 'invalid-ai-fill', 'name': 'Invalid output', 'protocol': 'OpenAIChatCompletions', 'baseUrl': fixture, 'modelName': 'autofill-incomplete', 'apiKey': 'test'}]
+        config['selectedAiId'] = 'invalid-ai-fill'
+        api('/settings', 'PUT', config)
+        invalid_fill = api('/subscriptions/autofill', 'POST', {'url': fixture + '/feed'}, expected=502)
+        assert '完整' in invalid_fill['error'], invalid_fill
+        assert api('/subscriptions') == subscription_snapshot
         config['aiProfiles'] = []
         config['selectedAiId'] = 'removed-model'
         api('/settings', 'PUT', config)

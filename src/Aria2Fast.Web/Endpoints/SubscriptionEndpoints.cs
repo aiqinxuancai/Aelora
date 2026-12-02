@@ -61,14 +61,45 @@ public static class SubscriptionEndpoints
         });
         api.MapPost("/subscriptions/check", (CheckRequest input, SubscriptionService service, CancellationToken ct) => service.Check(input.Id, ct));
         api.MapPost("/subscriptions/{id}/redownload", (string id, SubscriptionService service, CancellationToken ct) => service.Check(id, ct, redownload: true));
-        api.MapPost("/subscriptions/preview", async (PreviewRequest input, FeedService feeds, CancellationToken ct) =>
+        api.MapPost("/subscriptions/autofill", async (AutofillRequest input, FeedService feeds, AiService ai, CancellationToken ct) =>
+        {
+            Validation.HttpUrl(input.Url);
+            var profile = ai.Profile();
+            if (profile is null || string.IsNullOrWhiteSpace(profile.ApiKey) || string.IsNullOrWhiteSpace(profile.ModelName) || string.IsNullOrWhiteSpace(profile.BaseUrl))
+                throw new ArgumentException("请先在设置中配置并启用 AI 模型");
+            Validation.HttpUrl(profile.BaseUrl);
+            var feed = await feeds.Fetch(input.Url, ct);
+            return await SubscriptionAutofill.Suggest(feed,
+                (prompt, instruction, token) => ai.SendProfile(profile, prompt, instruction, token), ct);
+        });
+        api.MapPost("/subscriptions/preview", async (PreviewRequest input, FeedService feeds, DownloadPaths paths, CancellationToken ct) =>
         {
             var feed = await feeds.Fetch(input.Url, ct);
-            return new { feed.Title, items = feed.Items.Select(x => new { item = x, matches = Validation.Matches(x.Title, input.Filter ?? "", input.IsFilterRegex)
+            var suggestedName = SubscriptionService.SuggestName(input.Url, feed);
+            string? suggestedNamePath = null;
+            if (string.IsNullOrWhiteSpace(input.NamePath))
+                try { suggestedNamePath = Validation.Segment(suggestedName); }
+                catch (ArgumentException) { }
+            object? directory = null;
+            if (input.NodeId != null)
+            {
+                if (input.Season is < 0 or > 999) throw new ArgumentException("季度应在 0 到 999 之间");
+                var root = string.IsNullOrWhiteSpace(input.Directory) ? await paths.Default(input.NodeId, ct) : input.Directory;
+                if (string.IsNullOrWhiteSpace(root)) throw new ArgumentException("无法获取节点默认下载目录，请手动填写下载目录");
+                var aiName = input.AutoDir ? "{AI 识别的作品名}" : null;
+                directory = new
+                {
+                    current = DownloadPaths.Compose(root, input.NamePath ?? "", input.Season, aiName),
+                    suggested = suggestedNamePath == null ? null : DownloadPaths.Compose(root, suggestedNamePath, input.Season, aiName)
+                };
+            }
+            return new { feed.Title, suggestedName, suggestedNamePath, directory, items = feed.Items.Select(x => new { item = x, matches = Validation.Matches(x.Title, input.Filter ?? "", input.IsFilterRegex)
                 && (string.IsNullOrWhiteSpace(input.ExcludeFilter) || !Validation.Matches(x.Title, input.ExcludeFilter, input.IsExcludeFilterRegex ?? input.IsFilterRegex)) }) };
         });
     }
     public sealed record CheckRequest(string? Id);
+    public sealed record AutofillRequest(string Url);
     public sealed record SelectedFiles(string? Root, LocalSubscriptionFile[]? Files, bool DeleteFiles = false);
-    public sealed record PreviewRequest(string Url, string? Filter, bool IsFilterRegex, string? ExcludeFilter = null, bool? IsExcludeFilterRegex = null);
+    public sealed record PreviewRequest(string Url, string? Filter, bool IsFilterRegex, string? ExcludeFilter = null, bool? IsExcludeFilterRegex = null,
+        string? NodeId = null, string? Directory = null, string? NamePath = null, int Season = 0, bool AutoDir = false);
 }

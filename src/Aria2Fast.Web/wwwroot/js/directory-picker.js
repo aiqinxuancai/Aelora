@@ -31,10 +31,9 @@ export function bindDirectory(form,subscription=false){
     const base=input.value.trim()?input.value:root;
     let value=base||'节点默认目录（暂未获取）';
     const segment=s=>s.trim().replace(/[\x00-\x1f<>:"/\\|?*]/g,'_').replace(/^[. ]+|[. ]+$/g,'').slice(0,160);
-    const parts=[form.elements.namePath.value.trim()?segment(form.elements.namePath.value):'',form.elements.autoDir.checked?'{AI 识别的作品名}':'',Number(form.elements.season.value)>0?'Season '+Number(form.elements.season.value):''].filter(Boolean);
+    const parts=[form.elements.namePath.value.trim()?segment(form.elements.namePath.value):'',Number(form.elements.season.value)>0?'Season '+Number(form.elements.season.value):''].filter(Boolean);
     for(const part of parts)value=value.replace(/[\\/]+$/,'')+'/'+part;
     output.textContent=value;
-    form.querySelector('[data-ai-path-note]').hidden=!form.elements.autoDir.checked;
   }
   async function changeNode(){
     const current=++version;const id=form.elements.nodeId.value;

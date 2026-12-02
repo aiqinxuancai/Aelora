@@ -22,6 +22,18 @@ Test("RSS enclosure wins over page link, preserves Unicode", () =>
     Assert(rss.Title == "测试" && rss.Items.Single().Url == "https://example.com/a.torrent");
 });
 Test("Atom enclosure parsing", () => Assert(FeedService.Parse("<feed xmlns='http://www.w3.org/2005/Atom'><title>Atom</title><entry><id>x</id><title>E01</title><link rel='enclosure' href='magnet:?xt=urn:btih:abc'/></entry></feed>", "https://example.com").Items.Single().Url.StartsWith("magnet:")));
+Test("Feed directory names use channel and feed titles rather than release titles", () =>
+{
+    foreach (var xml in new[] { "<rss><channel><item><title>Episode 01</title><link>https://example.com/1</link></item><title>Work: Name</title></channel></rss>",
+        "<feed xmlns='http://www.w3.org/2005/Atom'><entry><title>Episode 01</title><link href='https://example.com/1'/></entry><title>Work: Name</title></feed>" })
+    {
+        var feed = FeedService.Parse(xml, "https://example.com/rss");
+        Assert(feed.Title == "Work: Name");
+        var name = Validation.Segment(SubscriptionService.SuggestName("https://example.com/rss", feed));
+        Assert(name == "Work_ Name" && DownloadPaths.Compose("/downloads", name, 2, "{AI 识别的作品名}") == "/downloads/Work_ Name/{AI 识别的作品名}/Season 2");
+    }
+    Assert(FeedService.Parse("<rss><channel><item><title>Episode 01</title><link>https://example.com/1</link></item></channel></rss>", "https://example.com/rss").Title == "RSS");
+});
 Test("Feed repeated IDs are deduplicated", () => Assert(FeedService.Parse("<rss><channel><item><guid>x</guid><link>https://example.com/1</link></item><item><guid>x</guid><link>https://example.com/2</link></item></channel></rss>", "https://example.com").Items.Count == 1));
 Test("XML external entities prohibited", () => Throws<XmlException>(() => FeedService.Parse("<!DOCTYPE rss [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><rss><channel><title>&x;</title></channel></rss>", "https://example.com")));
 Test("Keyword OR matches desktop behavior", () => { Assert(Validation.Matches("[1080p] 中文", "720p|1080P", false)); Assert(!Validation.Matches("480p", "720p|1080p", false)); });
@@ -386,5 +398,6 @@ passed += FfmpegDownloadTests.Run();
 passed += await CategoryTests.Run();
 passed += await EnrichTests.Run();
 passed += await AiResearchTests.Run();
+passed += await SubscriptionAutofillTests.Run();
 passed += await LocalAriaStartupTests.Run();
 Console.WriteLine($"{passed} tests passed.");
