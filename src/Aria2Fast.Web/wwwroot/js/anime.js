@@ -12,6 +12,7 @@ const ANIME_PREVIEW=6;
 const weekdays=['星期一','星期二','星期三','星期四','星期五','星期六','星期日'];
 const dayOrder=value=>{const index=weekdays.indexOf(value);return index<0?7:index;};
 const orderedDays=items=>[...new Set(items.map(c=>c.day||'其他'))].sort((a,b)=>dayOrder(a)-dayOrder(b));
+const todayBadge=(value,today)=>value===today?'<span class="anime-today">今天</span>':'';
 export async function anime(){
   const params=new URLSearchParams(location.hash.split('?')[1]||'');
   mode=params.get('mode')==='search'?'search':'calendar';
@@ -44,7 +45,7 @@ async function renderMode(){
 async function load(refresh){
   const year=$('#anime-year').value;const season=$('#anime-season').value;
   $('#anime-results').innerHTML='<div class="loading">正在获取季度番剧…</div>';
-  try{cards=await api('/anime?year='+year+'&season='+encodeURIComponent(season)+'&refresh='+refresh);if(state.page!=='anime'||mode!=='calendar'||!$('#day-tabs'))return;const days=['全部',...orderedDays(cards)];if(!days.includes(day))day='全部';$('#day-tabs').innerHTML=days.map(d=>'<button data-day="'+esc(d)+'" class="'+(d===day?'active':'')+'">'+esc(d)+'</button>').join('');$('#day-tabs').onclick=e=>{const b=e.target.closest('[data-day]');if(b){day=b.dataset.day;$('#day-tabs').querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));render();}};render();}catch(error){if(state.page==='anime'&&$('#anime-results'))$('#anime-results').innerHTML='<div class="callout error">'+esc(error.message)+'<br>可在「设置中心 → 下载设置」重新检测 Mikan 站点或配置网络代理后重试。</div>';}
+  try{cards=await api('/anime?year='+year+'&season='+encodeURIComponent(season)+'&refresh='+refresh);if(state.page!=='anime'||mode!=='calendar'||!$('#day-tabs'))return;const days=['全部',...orderedDays(cards)];if(!days.includes(day))day='全部';$('#day-tabs').innerHTML=days.map(d=>'<button data-day="'+esc(d)+'">'+esc(d)+'</button>').join('');$('#day-tabs').onclick=e=>{const b=e.target.closest('[data-day]');if(b){day=b.dataset.day;render();}};render();}catch(error){if(state.page==='anime'&&$('#anime-results'))$('#anime-results').innerHTML='<div class="callout error">'+esc(error.message)+'<br>可在「设置中心 → 下载设置」重新检测 Mikan 站点或配置网络代理后重试。</div>';}
 }
 function cardMarkup(c){
   const unpublished=c.hasReleases===false;
@@ -79,10 +80,17 @@ function bindCards(root,list){
   observeBadges(root,list);
 }
 function render(){
+  const today=weekdays[(new Date().getDay()+6)%7];
+  $('#day-tabs').querySelectorAll('[data-day]').forEach(b=>{
+    const d=b.dataset.day;
+    b.classList.toggle('active',d===day);
+    if(d===today)b.setAttribute('aria-current','date');else b.removeAttribute('aria-current');
+    b.innerHTML=esc(d)+todayBadge(d,today);
+  });
   const matches=cards.filter(c=>(day==='全部'||(c.day||'其他')===day)&&c.name.toLowerCase().includes(search.toLowerCase()));
   $('#anime-results').innerHTML=matches.length?orderedDays(matches).map(d=>{
     const items=matches.filter(c=>(c.day||'其他')===d);
-    return '<section class="anime-day" aria-label="'+esc(d)+'"><div class="anime-day-heading"><h2>'+esc(d)+'</h2><span>'+items.length+' 部作品</span></div><div class="anime-grid">'+items.map(cardMarkup).join('')+'</div></section>';
+    return '<section class="anime-day" aria-label="'+esc(d)+'"><div class="anime-day-heading"><h2>'+esc(d)+'</h2>'+todayBadge(d,today)+'<span>'+items.length+' 部作品</span></div><div class="anime-grid">'+items.map(cardMarkup).join('')+'</div></section>';
   }).join(''):empty('没有找到相关作品','换个关键词，或选择其他季度试试看。','▦');
   bindCards($('#anime-results'),cards);
 }

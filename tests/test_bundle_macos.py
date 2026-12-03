@@ -3,6 +3,8 @@
 Real Mach-O editing and execution are additionally tested on both macOS CI runners.
 """
 from pathlib import Path
+from contextlib import redirect_stdout
+import io
 import json
 import runpy
 import subprocess
@@ -118,6 +120,153 @@ class BundleTests(unittest.TestCase):
         for tag, expected in cases.items():
             with self.subTest(tag=tag):
                 self.assertEqual(bundle_version(tag), expected)
+
+
+class DmgTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == 'darwin', 'Real hdiutil requires macOS')
+    def test_real_dmg_creation(self):
+        create_dmg = runpy.run_path(str(APP_SCRIPT))['create_dmg']
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            app = root / 'Fixture App.app'
+            app.mkdir()
+            (app / 'payload.txt').write_text('DMG packaging fixture', encoding='utf-8')
+            path = root / 'Fixture Image.dmg'
+            create_dmg(app, path, ('--sign', '-'), None)
+            self.assertGreater(path.stat().st_size, 0)
+            command = subprocess.run(('hdiutil', 'imageinfo', '-format', str(path)),
+                                     check=True, capture_output=True, text=True)
+            self.assertIn('UDZO', command.stdout)
+
+    def exercise(self, failures=(), verify_failure=False, notary=False):
+        functions = runpy.run_path(str(APP_SCRIPT))
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            stage = root / 'source with spaces'
+            stage.mkdir()
+            (stage / 'signed-app').write_bytes(b'signed app stays intact')
+            path = root / 'release.dmg'
+            calls, images, observations = [], [], []
+            events = []
+            sleeps = []
+            output = io.StringIO()
+
+            def run(args, **kwargs):
+                calls.append(args)
+                if args[:2] == ('hdiutil', 'create'):
+                    candidate = Path(args[-1])
+                    self.assertFalse(candidate.exists(), 'Every attempt needs a fresh output')
+                    self.assertFalse(path.exists(), 'A partial image cannot become the output')
+                    self.assertEqual(Path(args[args.index('-srcfolder') + 1]), stage if not notary else root / 'image')
+                    self.assertEqual(kwargs['env']['LC_ALL'], 'C')
+                    for previous in images:
+                        self.assertEqual(previous.read_bytes(), b'partial image', 'Do not reuse or remove a failed image')
+                    images.append(candidate)
+                    if len(images) <= len(failures):
+                        candidate.write_bytes(b'partial image')
+                        raise subprocess.CalledProcessError(1, args, output=failures[len(images) - 1])
+                    candidate.write_bytes(b'complete image')
+                    return subprocess.CompletedProcess(args, 0, stdout='created: ' + str(candidate) + '\n')
+                if args[:2] == ('hdiutil', 'verify'):
+                    events.append('verify-image')
+                    self.assertEqual(Path(args[-1]).read_bytes(), b'complete image')
+                    if verify_failure:
+                        raise subprocess.CalledProcessError(1, args)
+                elif args[0] == 'ditto' and '-c' in args:
+                    events.append('archive-app')
+                    Path(args[-1]).write_bytes(b'zip')
+                elif args[0] == 'codesign':
+                    events.append('verify-dmg-signature' if '--verify' in args else 'sign-dmg')
+                return subprocess.CompletedProcess(args, 0, stdout='diagnostic output\n')
+
+            def sleep(delay):
+                sleeps.append(delay)
+
+            def notarize(target, _credentials):
+                events.append('notarize-dmg' if target == path else 'notarize-app')
+
+            def staple(target):
+                events.append('staple-dmg' if target == path else 'staple-app')
+
+            def invoke():
+                if notary:
+                    app = stage / 'Example.app'
+                    app.mkdir()
+                    functions['create_dmg'](app, path, ('--sign', 'fixture'), ('--key', 'fixture'))
+                else:
+                    functions['image_from_folder'](stage, path)
+
+            with patch('subprocess.run', side_effect=run), patch('time.sleep', side_effect=sleep), \
+                    patch.object(Path, 'symlink_to'), redirect_stdout(output), \
+                    patch.dict(functions['create_dmg'].__globals__, {'notarize': notarize, 'staple': staple}):
+                if verify_failure or len(failures) >= 4 or any('resource busy' not in text.lower() for text in failures):
+                    with self.assertRaises(subprocess.CalledProcessError) as raised:
+                        invoke()
+                    observations.append(raised.exception)
+                    self.assertFalse(path.exists(), 'A failed or corrupt image cannot be published')
+                else:
+                    invoke()
+                    self.assertEqual(path.read_bytes(), b'complete image')
+                self.assertEqual((stage / 'signed-app').read_bytes(), b'signed app stays intact')
+            return calls, sleeps, output.getvalue(), observations, events
+
+    def test_resource_busy_retries_partial_images_and_verifies_success(self):
+        calls, sleeps, output, _, _ = self.exercise(failures=(
+            'hdiutil: create failed - Resource busy\n', 'hdiutil: create failed - Resource busy\n'))
+        creates = [args for args in calls if args[:2] == ('hdiutil', 'create')]
+        self.assertEqual(len(creates), 3)
+        self.assertEqual(len({args[-1] for args in creates}), 3)
+        self.assertEqual(sleeps, [2, 4])
+        self.assertEqual(calls[-1][:2], ('hdiutil', 'verify'))
+        self.assertIn('attempt 3/4', output)
+        self.assertIn('Resource busy', output)
+
+    def test_first_attempt_success_does_not_wait(self):
+        calls, sleeps, _, _, events = self.exercise()
+        self.assertEqual(sum(args[:2] == ('hdiutil', 'create') for args in calls), 1)
+        self.assertEqual(events, ['verify-image'])
+        self.assertFalse(sleeps)
+
+    def test_resource_busy_is_bounded_and_keeps_failure_details(self):
+        calls, sleeps, _, errors, _ = self.exercise(failures=('hdiutil: create failed - Resource busy\n',) * 4)
+        self.assertEqual(sum(args[:2] == ('hdiutil', 'create') for args in calls), 4)
+        self.assertEqual(sleeps, [2, 4, 8])
+        self.assertIn(('hdiutil', 'info'), calls)
+        self.assertIn('Resource busy', errors[0].stdout)
+
+    def test_non_busy_error_fails_without_retry(self):
+        calls, sleeps, _, errors, _ = self.exercise(failures=('hdiutil: create failed - No space left on device\n',))
+        self.assertEqual(sum(args[:2] == ('hdiutil', 'create') for args in calls), 1)
+        self.assertFalse(sleeps)
+        self.assertIn('No space left', errors[0].stdout)
+
+    def test_corrupt_image_is_never_published_or_retried(self):
+        calls, sleeps, _, _, _ = self.exercise(verify_failure=True)
+        self.assertEqual(sum(args[:2] == ('hdiutil', 'create') for args in calls), 1)
+        self.assertFalse(sleeps)
+
+    def test_retry_preserves_app_notarization_and_signs_dmg_once_after_verification(self):
+        _, sleeps, _, _, events = self.exercise(failures=('hdiutil: create failed - Resource busy\n',), notary=True)
+        self.assertEqual(sleeps, [2])
+        self.assertEqual(events, ['archive-app', 'notarize-app', 'staple-app', 'verify-image',
+                                  'sign-dmg', 'verify-dmg-signature', 'notarize-dmg', 'staple-dmg'])
+
+    def test_existing_output_is_not_overwritten(self):
+        create_image = runpy.run_path(str(APP_SCRIPT))['image_from_folder']
+        with tempfile.TemporaryDirectory() as folder, patch('subprocess.run') as run:
+            root = Path(folder)
+            path = root / 'existing.dmg'
+            path.write_bytes(b'existing release')
+            with self.assertRaises(FileExistsError):
+                create_image(root / 'source', path)
+            run.assert_not_called()
+            self.assertEqual(path.read_bytes(), b'existing release')
+
+    def test_diagnostic_failures_do_not_hide_packaging_failure(self):
+        diagnose = runpy.run_path(str(APP_SCRIPT))['diagnose_dmg']
+        with patch('subprocess.run', side_effect=OSError('diagnostic unavailable')) as run:
+            diagnose(Path('release') / 'output.dmg')
+            self.assertEqual(run.call_count, 3)
 
 
 if __name__ == '__main__':

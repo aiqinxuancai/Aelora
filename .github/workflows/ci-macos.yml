@@ -18,6 +18,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.x'
+      - name: Verify macOS bundler and disk-image creation
+        run: python3 tests/test_bundle_macos.py
       - name: Bundle and verify Homebrew aria2
         run: |
           brew install aria2

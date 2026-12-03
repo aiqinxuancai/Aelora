@@ -8,6 +8,7 @@
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
 .anime-day{margin-bottom:36px}.anime-day-heading{display:flex;align-items:center;gap:14px;border-bottom:1px solid var(--line);padding-bottom:14px;margin-bottom:20px}.anime-day-heading h2{margin:0;font-size:20px}.anime-day-heading span{font-size:12px;color:var(--muted)}.anime-card.unpublished{color:var(--muted)}.anime-card.unpublished .poster{filter:grayscale(1);opacity:.55}.anime-card.unpublished:hover img{transform:none}.anime-card h3{height:3.4em;margin:12px 0 0;line-height:1.7;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;word-break:break-word}
+#day-tabs button{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}#day-tabs button[aria-current=date]{color:var(--accent)}.anime-today,.anime-day-heading .anime-today{display:inline-flex;flex:none;align-items:center;padding:2px 6px;border-radius:5px;background:var(--accent-soft);color:var(--accent);font-size:10px;font-weight:650;line-height:1.5;white-space:nowrap}
 .top-actions .node-picker{height:40px;width:190px;padding:8px 35px 8px 14px;border-radius:11px;background:var(--surface2);border-color:var(--line);color:var(--text);font-size:12px;font-weight:600;box-shadow:inset 0 1px 0 #ffffff10;cursor:pointer}
 .top-actions .node-picker:hover{background:var(--surface2);border-color:var(--accent);transform:none}
 

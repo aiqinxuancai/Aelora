@@ -1,5 +1,12 @@
 # 实际测试记录
 
+## 2026-12-03 macOS Intel 的 DMG 创建偶发占用
+
+- 用户提供的发布日志显示应用签名已通过 `codesign --verify --deep --strict`，失败点为 `hdiutil create` 的 `Resource busy`，并非 `install_name_tool` 的签名失效提示或最低 macOS 版本。GitHub runner 官方仓库记录了同类偶发问题（`actions/runner-images#7522`）；日志未提供具体占用进程，不能确定是哪个后台服务。
+- DMG 创建仅对明确的 `Resource busy` 最多尝试 4 次，分别等待 2 / 4 / 8 秒。每次使用独立的临时输出路径，失败的部分镜像不参与后续重试；成功后先 `hdiutil verify` 再进入原有签名、公证与最终发布流程。其他错误直接失败，打印磁盘镜像状态、剩余空间与工作目录文件占用，诊断失败不覆盖原始错误。
+- `python tests/test_bundle_macos.py` 在 Windows 上 12 项通过、1 项真实 macOS 测试跳过。新增覆盖：首次成功不等待、部分镜像不复用、重试耗尽、磁盘空间等错误不重试、校验失败不发布、重试期间不重复应用公证和 DMG 签名，以及已有输出保护与诊断失败。两个 macOS CI runner 现在额外运行真实 DMG 创建与格式检查。
+- `actionlint` 与 Python 语法检查通过；本机没有可用的 macOS 执行环境，尚未在真实 Intel runner 上复现或验证此次修改。远程工作流未触发，重跑旧 tag 的失败任务仍使用旧脚本，需包含修改的新提交触发验证。
+
 ## 2026-12-02 镜像发布与 macOS 检查解耦
 
 - 将 `macos-bundle` 原样移至独立的 `ci-macos.yml`，继续在分支推送、PR 和 Release 调用时检查 Intel / Apple Silicon。`ci.yml` 保留原有 Linux 测试和 Docker 检查。

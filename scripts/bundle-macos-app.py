@@ -11,7 +11,9 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
+import time
 
 from macos_macho import minimum_macos, version_key
 
@@ -203,6 +205,51 @@ def staple(path):
     command('xcrun', 'stapler', 'validate', path)
 
 
+def diagnose_dmg(path):
+    """Best-effort evidence of disk-image and file usage; never changes mounts or system services."""
+    for args in (('hdiutil', 'info'), ('df', '-h', str(path.parent)), ('lsof', '-nP', '+D', str(path.parent))):
+        print('$ ' + ' '.join(args), file=sys.stderr, flush=True)
+        try:
+            result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    text=True, errors='replace', timeout=10, check=False)
+            print('\n'.join(result.stdout.splitlines()[:100]), file=sys.stderr, flush=True)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            print(f'Diagnostic unavailable: {error}', file=sys.stderr, flush=True)
+
+
+def image_from_folder(stage, path):
+    # hdiutil can fail transiently on hosted macOS runners while a background process holds a disk resource.
+    # Keep each failed image separate: it may be partial or still in use, so never overwrite it on retry.
+    if path.exists():
+        raise FileExistsError(f'Output already exists: {path}')
+    environment = {**os.environ, 'LC_ALL': 'C'}
+    attempts = 4
+    for attempt in range(1, attempts + 1):
+        destination = path.parent / f'create-{attempt}'
+        destination.mkdir()
+        candidate = destination / path.name
+        print(f'Creating DMG (attempt {attempt}/{attempts}): {candidate}', flush=True)
+        try:
+            result = command('hdiutil', 'create', '-format', 'UDZO', '-fs', 'HFS+', '-volname', NAME,
+                             '-srcfolder', stage, candidate, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, errors='replace', env=environment)
+        except subprocess.CalledProcessError as error:
+            output = error.stdout or ''
+            print(output, end='' if output.endswith('\n') else '\n', flush=True)
+            if 'resource busy' not in output.lower() or attempt == attempts:
+                diagnose_dmg(path)
+                raise
+            delay = 2 ** attempt
+            print(f'Disk-image resource is busy; retrying in {delay} seconds.', flush=True)
+            time.sleep(delay)
+            continue
+        print(result.stdout, end='' if result.stdout.endswith('\n') else '\n', flush=True)
+        # Only publish a fully created, checksum-verified image. Signing and notarization run once afterward.
+        command('hdiutil', 'verify', candidate)
+        candidate.rename(path)
+        return
+
+
 def create_dmg(app, path, signing, notary):
     if notary is not None:
         # Staple the application itself before imaging it. A ticket stapled only to the disk image does not
@@ -217,7 +264,7 @@ def create_dmg(app, path, signing, notary):
     stage.mkdir()
     command('ditto', app, stage / app.name)
     (stage / 'Applications').symlink_to('/Applications')
-    command('hdiutil', 'create', '-format', 'UDZO', '-fs', 'HFS+', '-volname', NAME, '-srcfolder', stage, path)
+    image_from_folder(stage, path)
     if notary is None:
         return
 
