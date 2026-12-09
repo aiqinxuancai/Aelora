@@ -33,7 +33,7 @@ try:
         ('pushdeer', {'pushkey': ['deer-key'], 'text': ['示例视频.mkv · 下载完成（测试）'],
                       'desp': ['256 MB'], 'type': ['text']}),
         ('bark', {'device_key': 'bark-key', 'title': '示例视频.mkv',
-                  'body': '下载完成 · 256 MB\n这是一条测试通知', 'group': 'Aria2Fast'})]
+                  'body': '下载完成 · 256 MB\n这是一条测试通知', 'group': 'Aelora'})]
     for address in [fixture + '/bark', fixture + '/bark/push', fixture + '/bark/push/']:
         api('/settings', 'PUT', {**settings, 'barkEndpoint': address})
         api('/bark/test', 'POST')
@@ -69,7 +69,7 @@ try:
                                          'desp': ['92 KB'], 'type': ['text']}))
         if bark:
             expected.append(('bark', {'device_key': 'bark-key', 'title': '通知测试.bin',
-                                      'body': '下载完成 · 92 KB', 'group': 'Aria2Fast'}))
+                                      'body': '下载完成 · 92 KB', 'group': 'Aelora'}))
         if deer and bark:
             batch = complete('/batch.bin', bittorrent={'info': {'name': '剧集合集'}}, totalLength=str(11 * 1024 ** 2), files=[
                 {'path': '/downloads/E01.mkv', 'selected': 'true', 'length': str(1024 ** 2)},
@@ -79,9 +79,9 @@ try:
             fallback = complete('/%E5%A4%87%E7%94%A8.zip?apikey=private-value', files=[], totalLength='0')
             expected.extend([
                 ('pushdeer', {'pushkey': ['deer-key'], 'text': ['剧集合集 · 下载完成'], 'desp': ['2 个文件 · 3 MB'], 'type': ['text']}),
-                ('bark', {'device_key': 'bark-key', 'title': '剧集合集', 'body': '下载完成 · 2 个文件 · 3 MB', 'group': 'Aria2Fast'}),
+                ('bark', {'device_key': 'bark-key', 'title': '剧集合集', 'body': '下载完成 · 2 个文件 · 3 MB', 'group': 'Aelora'}),
                 ('pushdeer', {'pushkey': ['deer-key'], 'text': ['备用.zip · 下载完成'], 'type': ['text']}),
-                ('bark', {'device_key': 'bark-key', 'title': '备用.zip', 'body': '下载完成', 'group': 'Aria2Fast'}),
+                ('bark', {'device_key': 'bark-key', 'title': '备用.zip', 'body': '下载完成', 'group': 'Aelora'}),
             ])
             wait_for(lambda: record(batch)['notified'] and record(fallback)['notified'])
         wait_for(lambda: record(gid)['notified'])

@@ -1,15 +1,15 @@
 <div align="center">
 
-<img src="src/Aria2Fast.Web/wwwroot/logo.png" alt="Aria2Fast" height="88">
+<img src="src/Aelora/wwwroot/logo.png" alt="Aelora" height="88">
 
-# Aria2Fast Web
+# Aelora
 
 **好看又好用的 Aria2 网页面板：下载管理、追番订阅、媒体库与在线播放、AI 刮削与评析，电脑和手机都能用。**
 
-[![Release](https://img.shields.io/github/v/release/aiqinxuancai/Aria2Fast.Web?style=flat-square)](https://github.com/aiqinxuancai/Aria2Fast.Web/releases)
-[![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ED?style=flat-square&logo=docker&logoColor=white)](https://github.com/aiqinxuancai/Aria2Fast.Web/pkgs/container/aria2fast.web)
+[![Release](https://img.shields.io/github/v/release/aiqinxuancai/Aelora?style=flat-square)](https://github.com/aiqinxuancai/Aelora/releases)
+[![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ED?style=flat-square&logo=docker&logoColor=white)](https://github.com/aiqinxuancai/Aelora/pkgs/container/aelora)
 ![Platform](https://img.shields.io/badge/platform-Docker%20%7C%20Windows%20%7C%20macOS-555?style=flat-square)
-[![License](https://img.shields.io/github/license/aiqinxuancai/Aria2Fast.Web?style=flat-square)](LICENSE.txt)
+[![License](https://img.shields.io/github/license/aiqinxuancai/Aelora?style=flat-square)](LICENSE.txt)
 
 [快速开始](#快速开始) · [功能](#功能) · [截图](#截图) · [常见问题](#常见问题)
 
@@ -72,8 +72,8 @@
 
 ```yaml
 services:
-  aria2fast:
-    image: ghcr.io/aiqinxuancai/aria2fast.web:latest
+  aelora:
+    image: ghcr.io/aiqinxuancai/aelora:latest
     restart: unless-stopped
     ports:
       - "8080:8080"         # 网页
@@ -81,7 +81,7 @@ services:
       - "16888:16888/udp"   # DHT
     environment:
       TZ: Asia/Shanghai
-      # ARIA2FAST_PASSWORD: change-me-please  # 可选：启用登录密码（至少 12 位），也可以启动后在设置中心设置
+      # AELORA_PASSWORD: change-me-please  # 可选：启用登录密码（至少 12 位），也可以启动后在设置中心设置
     volumes:
       - app-data:/data
       - downloads:/downloads
@@ -97,18 +97,18 @@ volumes:
 docker compose up -d
 ```
 
-浏览器打开 `http://服务器IP:8080` 即可使用。默认无需密码，如需保护访问，可在「设置中心」设置访问密码，或在环境变量中填写 `ARIA2FAST_PASSWORD`（至少 12 位）。
+浏览器打开 `http://服务器IP:8080` 即可使用。默认无需密码，如需保护访问，可在「设置中心」设置访问密码，或在环境变量中填写 `AELORA_PASSWORD`（至少 12 位）。
 
 想把文件直接下载到宿主机目录、指定镜像版本或从源码构建，请看 [部署与配置](docs/DEPLOYMENT.md)。
 
-想在网页里播放浏览器不支持的 HEVC / MKV 视频，把镜像换成带 ffmpeg 的 `ghcr.io/aiqinxuancai/aria2fast.web:latest-ffmpeg`；使用 Intel / AMD / NVIDIA 显卡转码的配置见 [媒体库 · Docker 与显卡](docs/MEDIA-LIBRARY.md#docker-与显卡)。
+想在网页里播放浏览器不支持的 HEVC / MKV 视频，把镜像换成带 ffmpeg 的 `ghcr.io/aiqinxuancai/aelora:latest-ffmpeg`；使用 Intel / AMD / NVIDIA 显卡转码的配置见 [媒体库 · Docker 与显卡](docs/MEDIA-LIBRARY.md#docker-与显卡)。
 
 ### Windows / macOS
 
-从 [Releases](https://github.com/aiqinxuancai/Aria2Fast.Web/releases) 下载对应平台的发行包。
+从 [Releases](https://github.com/aiqinxuancai/Aelora/releases) 下载对应平台的发行包。
 
-- **Windows**：解压 ZIP 后双击 `Aria2Fast.Web.exe`。关闭浏览器后可从系统托盘或桌面快捷方式重新打开，托盘和设置中心提供开机自启与安全退出。
-- **macOS**：Apple Silicon 下载 `osx-arm64.dmg`，Intel 下载 `osx-x64.dmg`。打开镜像，将 Aria2Fast Web 拖入「应用程序」后双击。最低要求为 macOS 15 或该架构发行说明列出的更高版本。关闭浏览器后，可从菜单栏或再双击应用打开现有界面。
+- **Windows**：下载 `Aelora-win-x64.zip`，解压后双击 `Aelora.exe`。关闭浏览器后可从系统托盘或桌面快捷方式重新打开，托盘和设置中心提供开机自启与安全退出。
+- **macOS**：Apple Silicon 下载 `Aelora-osx-arm64.dmg`，Intel 下载 `Aelora-osx-x64.dmg`。打开镜像，将 Aelora 拖入「应用程序」后双击。最低要求为 macOS 15 或该架构发行说明列出的更高版本。关闭浏览器后，可从菜单栏或再双击应用打开现有界面。
 
 macOS 安装包使用 ad-hoc 签名时，首次打开如被系统阻止，可在「系统设置 → 隐私与安全性」中点「仍要打开」。
 
@@ -122,6 +122,10 @@ macOS 安装包使用 ad-hoc 签名时，首次打开如被系统阻止，可在
 
 ## 使用指南
 
+从 Aria2Fast Web Docker 部署升级时，在旧 Compose 文件所在目录（并沿用相同的 `-p` 参数或 `COMPOSE_PROJECT_NAME`）运行 `docker compose down`，不要添加 `-v`。替换为上方的 Aelora 配置，保留 `app-data` 和 `downloads` 卷，然后运行 `docker compose pull` 与 `docker compose up -d --remove-orphans`。旧 `ARIA2FAST_*` 环境变量继续受支持；同一设置同时提供新旧变量时，非空的 `AELORA_*` 优先。macOS 应用会自动检测旧数据目录。
+
+桌面版首次从 Aria2Fast Web 升级需要手动下载 Aelora Release。Windows 退出旧程序后，将旧程序旁的 `data/` 复制到 `Aelora.exe` 旁；macOS 用 `Aelora.app` 替换「应用程序」中的旧应用，旧数据目录会自动检测。之后的 Aelora 版本可使用应用内自动更新。
+
 1. **设置密码（可选）**：默认无需密码；如需限制访问（尤其是公网访问），可在「设置中心」设置访问密码。
 2. **添加下载**：点右上角「新建任务」，粘贴链接或磁力链接，也可以上传种子文件。
 3. **订阅番剧**：在「发现番剧」中打开作品，选择字幕组点「订阅」；也可以在「我的订阅」添加任意 RSS 地址。
@@ -134,7 +138,7 @@ macOS 安装包使用 ad-hoc 签名时，首次打开如被系统阻止，可在
 <details>
 <summary><b>忘记密码怎么办？</b></summary>
 
-设置环境变量 `ARIA2FAST_PASSWORD`（至少 12 位）后重启程序，即可用新密码登录。设置后密码由环境变量管理；如需恢复免密访问，可先移除该环境变量并重启，再用该密码登录后在「设置中心」取消访问密码。
+设置环境变量 `AELORA_PASSWORD`（至少 12 位）后重启程序，即可用新密码登录。设置后密码由环境变量管理；如需恢复免密访问，可先移除该环境变量并重启，再用该密码登录后在「设置中心」取消访问密码。
 
 </details>
 
@@ -155,7 +159,7 @@ macOS 安装包使用 ad-hoc 签名时，首次打开如被系统阻止，可在
 <details>
 <summary><b>可以从外网访问吗？</b></summary>
 
-可以，但请先在「设置中心」或通过 `ARIA2FAST_PASSWORD` 设置访问密码，通过 HTTPS 反向代理访问，并且不要对外暴露 Aria2 RPC 端口。详见 [公网访问与安全](docs/DEPLOYMENT.md#公网访问与安全)。
+可以，但请先在「设置中心」或通过 `AELORA_PASSWORD` 设置访问密码，通过 HTTPS 反向代理访问，并且不要对外暴露 Aria2 RPC 端口。详见 [公网访问与安全](docs/DEPLOYMENT.md#公网访问与安全)。
 
 </details>
 
@@ -170,4 +174,4 @@ macOS 安装包使用 ad-hoc 签名时，首次打开如被系统阻止，可在
 
 ## 许可证
 
-本项目衍生自 [Aria2Fast](https://github.com/aiqinxuancai/Aria2Fast)，以 [GPL-3.0](LICENSE.txt) 许可证发布，第三方组件见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+Aelora 此前名为 Aria2Fast Web，衍生自原桌面项目 [Aria2Fast](https://github.com/aiqinxuancai/Aria2Fast)，以 [GPL-3.0](LICENSE.txt) 许可证发布，第三方组件见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。

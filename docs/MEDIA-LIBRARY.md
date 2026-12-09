@@ -97,8 +97,8 @@
 
 可以从自己配置的弹弹play PC 远程服务按需获取弹幕。
 
-1. 在弹弹play PC 开启「媒体库远程访问」，让它的媒体库也收录并识别同一份视频。确认 Aria2Fast.Web 服务端可以访问弹弹play PC 显示的地址。 [弹弹play 远程访问说明](https://doc.dandanplay.com/function/medialibrary-remote-dandanplay.html)
-2. 在 Aria2Fast 的「设置中心 → 媒体库 → 在线弹幕」填入弹弹play PC 的远程访问地址。如果启用了 API 验证，再填写 API 密钥。勾选启用后保存。
+1. 在弹弹play PC 开启「媒体库远程访问」，让它的媒体库也收录并识别同一份视频。确认 Aelora 服务端可以访问弹弹play PC 显示的地址。 [弹弹play 远程访问说明](https://doc.dandanplay.com/function/medialibrary-remote-dandanplay.html)
+2. 在 Aelora 的「设置中心 → 媒体库 → 在线弹幕」填入弹弹play PC 的远程访问地址。如果启用了 API 验证，再填写 API 密钥。勾选启用后保存。
 3. 播放器优先使用同名弹幕文件。缺少同名文件且当前浏览器开启弹幕显示时，播放器会在后台查找同名且大小一致的视频，唯一匹配后自动获取。也可在「弹幕设置」手动请求这个来源。
 
 成功获取的弹幕按视频缓存两小时。查找或获取失败时，播放器继续播放，仍可切换已有来源或导入本地文件。该方式通过自己配置的 PC 端获取弹幕。 [PC 远程访问 API](https://doc.dandanplay.com/open/library-api.html)
@@ -108,7 +108,7 @@
 本项目不附带 ffmpeg。在服务器上安装 ffmpeg（需要同时有 ffmpeg 和 ffprobe）后，媒体库可以播放浏览器本身放不了的视频：
 
 - **Windows / macOS**：最简单的是在设置页点「下载 ffmpeg」（见下文「自动下载」）；也可以安装 ffmpeg 并加入 PATH，或把 `ffmpeg`、`ffprobe` 放在程序目录（或其中的 `ffmpeg` 文件夹）下，或在「设置中心 → 媒体库 → 转码」填写所在位置。macOS 可用 `brew install ffmpeg`。
-- **Docker**：默认镜像不含 ffmpeg，请改用带 ffmpeg 的镜像 `ghcr.io/aiqinxuancai/aria2fast.web:latest-ffmpeg`（每个版本另有 `x.y.z-ffmpeg`），见下文「Docker 与显卡」。
+- **Docker**：默认镜像不含 ffmpeg，请改用带 ffmpeg 的镜像 `ghcr.io/aiqinxuancai/aelora:latest-ffmpeg`（每个版本另有 `x.y.z-ffmpeg`），见下文「Docker 与显卡」。
 - **自动下载**：在「设置中心 → 媒体库 → 转码」点「下载 ffmpeg」，按本机系统和处理器下载静态版本：Windows 用 [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) 的 release essentials（x64，Windows on Arm 也能运行；优先从 gyan 在 [GitHub](https://github.com/GyanD/codexffmpeg/releases) 上的发布下载，国内通常快得多，GitHub 连不上、长时间没有数据或校验失败时改从 gyan.dev 下载），Linux 与 macOS（x64 / arm64）用 [ffmpeg.martin-riedl.de](https://ffmpeg.martin-riedl.de/) 的静态构建。下载经「网络代理地址」发出，每个压缩包都按公布的 SHA256 校验（GitHub 的文件摘要，或文件旁的 `.sha256`），全部校验通过才替换已有的版本；设置页显示下载进度。文件保存在数据目录的 `ffmpeg` 文件夹（Docker 中是 `/data/ffmpeg`，更新镜像后仍然保留）。「ffmpeg 位置」留空时优先使用下载的版本，其次才是程序目录和 PATH；删除该文件夹即可改回原来的 ffmpeg。下载的静态版本适合 CPU 转码，Docker 中需要 VAAPI 等硬件编码时，仍建议使用带 ffmpeg 的镜像。
 - 设置页的「检测 ffmpeg」会显示版本、所在位置和可用的 H.264 编码器，「测试编码器」用所选编码器转码 2 秒测试画面，用来确认硬件编码是否可用。
 - 「测试硬解」用当前填写的 ffmpeg 位置和 VAAPI 设备实际解码内置样片，可在保存设置前运行。Windows 用 D3D11VA 或 CUDA，Linux 用 VAAPI 或 CUDA，分别显示 H.264 与 HEVC 10-bit 的结果。macOS 用 VideoToolbox 测试 H.264。页面显示当前 FFmpeg 支持的硬解方式的测试耗时或错误信息。
@@ -119,10 +119,10 @@
 
 ```yaml
 # compose.yaml 中
-image: ghcr.io/aiqinxuancai/aria2fast.web:latest-ffmpeg
+image: ghcr.io/aiqinxuancai/aelora:latest-ffmpeg
 ```
 
-或在 `.env` 中设置 `ARIA2FAST_IMAGE=ghcr.io/aiqinxuancai/aria2fast.web:latest-ffmpeg`。自行构建时加 `--build-arg WITH_FFMPEG=true`，或在 `compose.build.yaml` 中设置环境变量 `ARIA2FAST_WITH_FFMPEG=true`。
+或在 `.env` 中设置 `AELORA_IMAGE=ghcr.io/aiqinxuancai/aelora:latest-ffmpeg`。自行构建时加 `--build-arg WITH_FFMPEG=true`，或在 `compose.build.yaml` 中设置环境变量 `AELORA_WITH_FFMPEG=true`。
 
 用显卡编码时，还需要把显卡开放给容器。仓库里提供了两份覆盖配置，与 `compose.yaml` 一起使用：
 
@@ -270,7 +270,7 @@ AI 刮削的结果和常规匹配一样会保留到下次扫描；「修正匹�
 
 NFO 包含标题、原名、简介、首播 / 上映日期、年份、评分、类型、制作公司，以及条目 ID（`<uniqueid type="bangumi">` 或 `<uniqueid type="tmdb">`、`<tmdbid>`）。图片沿用缓存的格式（jpg / png / webp）。直接放在下载目录根部、没有作品文件夹的番剧只写每集的 NFO。
 
-不会覆盖别人的文件：本应用写的 NFO 第二行有注释 `Written by Aria2Fast.Web`，只有带这个标记的 NFO（以及它旁边的海报、背景图）会被更新；没有标记的 NFO（手工编写或 tinyMediaManager 等工具生成的）和已经存在的图片都保持原样。想手动修改某个 NFO 又不希望被改回，删掉那一行注释即可。写入失败（例如目录只读）时会在活动记录中提示一次。新增的视频文件和图片不影响做种。
+不会覆盖别人的文件：本应用写的 NFO 第二行有注释 `Written by Aelora`，升级前由旧版本写入的 `Written by Aria2Fast.Web` 标记也会继续识别；只有带其中一个标记的 NFO（以及它旁边的海报、背景图）会被更新。没有标记的 NFO（手工编写或 tinyMediaManager 等工具生成的）和已经存在的图片都保持原样。想手动修改某个 NFO 又不希望被改回，删掉那一行注释即可。写入失败（例如目录只读）时会在活动记录中提示一次。新增的视频文件和图片不影响做种。
 
 ## 资料来源
 
@@ -296,7 +296,7 @@ NFO 包含标题、原名、简介、首播 / 上映日期、年份、评分、�
 
 ## 推送中的播放链接
 
-在「设置中心 → 通知推送 → 推送中的播放链接」填写外部访问地址（例如反向代理后的 `https://aria2fast.example.com`）后，本地节点下载完成的视频，推送会附带播放页链接：Bark 点击通知直接打开，PushDeer 显示在正文里。链接指向下载中第一个视频（按路径排序），若已设置访问密码则打开时需要登录；如果媒体库还在扫描，稍后刷新即可。不填写则推送内容不变。
+在「设置中心 → 通知推送 → 推送中的播放链接」填写外部访问地址（例如反向代理后的 `https://aelora.example.com`）后，本地节点下载完成的视频，推送会附带播放页链接：Bark 点击通知直接打开，PushDeer 显示在正文里。链接指向下载中第一个视频（按路径排序），若已设置访问密码则打开时需要登录；如果媒体库还在扫描，稍后刷新即可。不填写则推送内容不变。
 
 ## 数据存放
 
@@ -314,7 +314,7 @@ NFO 包含标题、原名、简介、首播 / 上映日期、年份、评分、�
 
 ## 接口
 
-设置访问密码后，除 `/media` 外均需登录；写操作需要 `X-Aria2Fast: 1` 请求头。
+设置访问密码后，除 `/media` 外均需登录；写操作使用 `X-Aelora: 1` 请求头，旧客户端的 `X-Aria2Fast: 1` 仍兼容。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |

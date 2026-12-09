@@ -1,6 +1,6 @@
 # 来源与第三方组件
 
-本项目衍生自 https://github.com/aiqinxuancai/Aria2Fast，保留原项目 GPL-3.0 许可证（LICENSE.txt）。
+本项目此前名为 Aria2Fast Web，衍生自原桌面项目 https://github.com/aiqinxuancai/Aria2Fast，并保留原项目 GPL-3.0 许可证（LICENSE.txt）。
 
 - Shared/MatchUtils.cs、Shared/AiProtocolType.cs 及 logo.png 来自桌面项目。
 - MikanService 的页面选择器及订阅语义改写自桌面 MikanManager、SubscriptionManager。

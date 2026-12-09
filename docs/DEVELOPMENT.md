@@ -1,12 +1,12 @@
 # 开发与发布
 
-Aria2Fast Web 由桌面版 [Aria2Fast](https://github.com/aiqinxuancai/Aria2Fast) 改写为 ASP.NET Core 10 Web 应用，可独立构建，不依赖 WPF 或原项目目录。
+Aelora 此前名为 Aria2Fast Web，源自桌面项目 [Aria2Fast](https://github.com/aiqinxuancai/Aria2Fast)，现为可独立构建的 ASP.NET Core 10 Web 应用，不依赖 WPF 或原项目目录。
 
 ## 源码运行
 
 需要 .NET 10 SDK。在项目根目录执行：
 
-    dotnet run --project src/Aria2Fast.Web
+    dotnet run --project src/Aelora
 
 然后访问 http://localhost:8080 。
 
@@ -16,8 +16,8 @@ Aria2Fast Web 由桌面版 [Aria2Fast](https://github.com/aiqinxuancai/Aria2Fast
 
 ## 测试
 
-    dotnet build -c Release
-    dotnet run --project tests/Aria2Fast.Web.Tests -c Release --no-build
+    dotnet build Aelora.sln -c Release
+    dotnet run --project tests/Aelora.Tests -c Release --no-build
     python tests/integration.py
     cd tests/browser
     npm install
@@ -44,7 +44,7 @@ README 中的截图由真实前端配合演示数据生成，作品名、海报�
 
 - GHCR 镜像：linux/amd64、linux/arm64
 - 自包含发行包：Windows x64、macOS Intel x64、macOS Apple Silicon arm64
-- `SHA256SUMS.txt` 和当前源码归档
+- `SHA256SUMS.txt` 和 `Aelora-source.tar.gz`
 
 带连字符的 tag（如 `v1.0.0-beta`）标记为预发行版；不带连字符的 tag 会同时更新 `latest`。
 

@@ -20,8 +20,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.x'
-      - run: dotnet build -c Release
-      - run: dotnet run --project tests/Aria2Fast.Web.Tests -c Release --no-build
+      - run: dotnet build Aelora.sln -c Release
+      - run: dotnet run --project tests/Aelora.Tests -c Release --no-build
       - name: Install ffmpeg for media library transcoding tests
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: python tests/integration.py
@@ -35,7 +35,7 @@ jobs:
       - name: Install real download engine
         run: sudo apt-get update && sudo apt-get install -y aria2
       - name: Publish isolated application
-        run: dotnet publish src/Aria2Fast.Web -c Release --self-contained false -o artifacts/ci-publish
+        run: dotnet publish src/Aelora -c Release --self-contained false -o artifacts/ci-publish
       - name: Verify real engine through API and mobile browser
         env:
           TEST_PUBLISH_DIR: ${{ github.workspace }}/artifacts/ci-publish
@@ -62,24 +62,30 @@ jobs:
           context: .
           load: true
           build-args: APP_VERSION=v9.9.9-ci
-          tags: aria2fast:test
+          tags: aelora:test
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Verify bundled aria2 and default / password-protected container
         shell: bash
         run: |
-          docker run --rm --entrypoint aria2c aria2fast:test --version
+          docker run --rm --entrypoint aria2c aelora:test --version
           trap 'docker logs smoke 2>/dev/null || true; docker logs smoke-auth 2>/dev/null || true; docker rm -f smoke smoke-auth 2>/dev/null || true' EXIT
-          docker run -d --name smoke -p 18080:8080 aria2fast:test
+          docker run -d --name smoke -p 18080:8080 aelora:test
           for i in $(seq 1 30); do curl -fsS http://localhost:18080/healthz && break; sleep 2; done
           docker exec smoke test ! -e /data/initial-password.txt
           # The image must report the version it was built with and offer the image update path, not a development build.
           test "$(curl -fsS http://localhost:18080/api/update | jq -r '.current + " " + .mode + " " + (.development|tostring)')" = "v9.9.9-ci docker false"
-          curl -fsS -H 'X-Aria2Fast: 1' -X POST http://localhost:18080/api/nodes/local/test
+          curl -fsS -H 'X-Aelora: 1' -X POST http://localhost:18080/api/nodes/local/test
           curl -fsS http://localhost:18080/api/tasks
           docker rm -f smoke
-          docker run -d --name smoke-auth -p 18080:8080 -e ARIA2FAST_PASSWORD=ci-test-password-2026 aria2fast:test
+          docker run -d --name smoke-auth -p 18080:8080 \
+            -e ARIA2FAST_PASSWORD=ci-test-password-2026 \
+            -e ARIA2FAST_DATA_DIR=/legacy-data \
+            --tmpfs /legacy-data:rw,mode=1777 \
+            aelora:test
           for i in $(seq 1 30); do curl -fsS http://localhost:18080/healthz && break; sleep 2; done
+          docker exec smoke-auth test -f /legacy-data/state.json
+          docker exec smoke-auth test ! -e /data/state.json
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:18080/api/tasks)" = "401"
-          curl -fsS -c /tmp/cookies -H 'X-Aria2Fast: 1' -H 'Content-Type: application/json' -d '{"password":"ci-test-password-2026"}' http://localhost:18080/api/auth/login
+          curl -fsS -c /tmp/cookies -H 'X-Aelora: 1' -H 'Content-Type: application/json' -d '{"password":"ci-test-password-2026"}' http://localhost:18080/api/auth/login
           curl -fsS -b /tmp/cookies http://localhost:18080/api/tasks

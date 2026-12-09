@@ -1,9 +1,9 @@
 const assert=require('node:assert/strict');
 // Version line, Settings row and update dialog against mocked update states; ends by installing, which reloads the page.
 module.exports=async page=>{
-  const latest={version:'v1.3.0',page:'https://github.com/aiqinxuancai/Aria2Fast.Web/releases/tag/v1.3.0',published:'2026-12-01T08:00:00Z',notes:'- 自动更新'};
+  const latest={version:'v1.3.0',page:'https://github.com/aiqinxuancai/Aelora/releases/tag/v1.3.0',published:'2026-12-01T08:00:00Z',notes:'- 自动更新'};
   const base={current:'v1.2.0',development:false,instance:'first',mode:'desktop',checkedAt:'2026-12-02T08:00:00Z',error:null,latest,
-    hasUpdate:true,canInstall:true,installBlocker:null,package:{name:'Aria2Fast.Web-win-x64.zip',size:100},autoDownload:true,
+    hasUpdate:true,canInstall:true,installBlocker:null,package:{name:'Aelora-win-x64.zip',size:100},autoDownload:true,
     download:{state:'idle',message:'',received:0,total:null},releasesUrl:latest.page,docker:null};
   let status=base;const calls=[];
   const routes=/\/api\/update(\/(check|download|install))?$/;
@@ -24,7 +24,7 @@ module.exports=async page=>{
     assert(await page.locator('#settings-version [name=autoDownloadUpdates]').isChecked());
 
     // Docker only explains how to update the image; nothing is downloaded or installed.
-    status={...base,mode:'docker',canInstall:false,installBlocker:'Docker 部署请更新镜像',docker:{image:'ghcr.io/aiqinxuancai/aria2fast.web',command:'docker compose pull && docker compose up -d'}};
+    status={...base,mode:'docker',canInstall:false,installBlocker:'Docker 部署请更新镜像',docker:{image:'ghcr.io/aiqinxuancai/aelora',command:'docker compose pull && docker compose up -d'}};
     await render();
     assert.equal(await page.locator('#settings-version [name=autoDownloadUpdates]').count(),0);
     assert.equal(await page.locator('#settings-version [data-update=download]').count(),0);

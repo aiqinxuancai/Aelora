@@ -1,10 +1,13 @@
 const assert=require('node:assert/strict');
 module.exports=async page=>{
   assert.equal(await page.locator('#desktop').count(),0);
-  let enabled=false,shortcuts=0,opened=[],quits=0;
+  let enabled=false,legacyAutoStart=false,autostartCalls=[],shortcuts=0,opened=[],quits=0;
   await page.route('**/api/desktop/autostart',async route=>{
-    enabled=route.request().postDataJSON().enabled;
-    await route.fulfill({json:{available:true,autoStart:enabled,tray:true}});
+    const requested=route.request().postDataJSON().enabled;
+    autostartCalls.push(requested);
+    enabled=requested;
+    if(!requested)legacyAutoStart=false;
+    await route.fulfill({json:{available:true,autoStart:enabled,legacyAutoStart,tray:true}});
   });
   await page.route('**/api/desktop/shortcut',async route=>{shortcuts++;await route.fulfill({json:{path:'fixture'}});});
   await page.route('**/api/desktop/open-folder',async route=>{
@@ -17,11 +20,17 @@ module.exports=async page=>{
   try{
     await page.evaluate(async()=>{
       const module=await import('/js/desktop-settings.js');
-      document.querySelector('#settings-form').insertAdjacentHTML('afterbegin',module.desktopSettings({available:true,autoStart:false,tray:true,dataDirectory:'D:\\Aria2Fast\\data'}));
+      document.querySelector('#settings-form').insertAdjacentHTML('afterbegin',module.desktopSettings({available:true,autoStart:false,legacyAutoStart:true,tray:true,dataDirectory:'D:\\Aelora\\data'}));
       module.bindDesktopSettings();
     });
     assert((await page.locator('#desktop').textContent()).includes('系统托盘'));
-    assert((await page.locator('#desktop').textContent()).includes('D:\\Aria2Fast\\data'));
+    assert((await page.locator('#desktop').textContent()).includes('D:\\Aelora\\data'));
+    assert(await page.locator('#desktop-legacy-autostart').isVisible());
+    await page.locator('#desktop-clear-legacy-autostart').click();
+    await page.waitForFunction(()=>!document.querySelector('#desktop-clear-legacy-autostart').disabled);
+    assert.deepEqual(autostartCalls,[false]);
+    assert.equal(await page.locator('#desktop-legacy-autostart').isHidden(),true);
+    assert.equal(await page.locator('#desktop-autostart').isChecked(),false);
     await page.locator('#desktop-autostart').check();
     await page.waitForFunction(()=>!document.querySelector('#desktop-autostart').disabled);
     assert(enabled);
@@ -45,7 +54,7 @@ module.exports=async page=>{
         const {desktopSettings,bindDesktopSettings}=await import('/js/desktop-settings.js');
         document.querySelector('#desktop').outerHTML=desktopSettings({
           available:true,platform:'macos',bundle,tray:true,
-          dataDirectory:'/Users/fixture/Library/Application Support/Aria2Fast.Web'
+          dataDirectory:'/Users/fixture/Library/Application Support/Aelora'
         });
         bindDesktopSettings();
       },bundle);

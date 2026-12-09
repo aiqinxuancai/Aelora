@@ -19,10 +19,15 @@ const root = path.resolve(__dirname, '../..');
     });
     browser = await chromium.launch({ headless: true, ...(process.env.CHROMIUM_PATH ? {executablePath:process.env.CHROMIUM_PATH} : {}) });
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, colorScheme: 'light' });
+    await page.addInitScript(() => {
+      localStorage.setItem('aria2fast.theme', 'light');
+      localStorage.removeItem('aelora.theme');
+    });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(info.base);
     await page.locator('#stat-down').filter({hasText:'KB'}).waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem('aelora.theme')), 'light');
     assert.equal(await page.locator('#login').isHidden(), true);
     assert.equal(await page.locator('#logout').count(), 0);
     await page.locator('#version-info').waitFor();
@@ -251,7 +256,7 @@ const root = path.resolve(__dirname, '../..');
     await page.getByText('编辑后的接口',{exact:true}).waitFor();
     assert.equal(await page.locator('select[name=selectedAiId]').count(),0);
     const secondAi=await page.evaluate(async fixture=>{
-      const response=await fetch('/api/ai/profiles',{method:'POST',headers:{'Content-Type':'application/json','X-Aria2Fast':'1'},body:JSON.stringify({name:'备用模型',baseUrl:fixture,modelName:'second-model',apiKey:'test-key',protocol:'OpenAIChatCompletions'})});
+      const response=await fetch('/api/ai/profiles',{method:'POST',headers:{'Content-Type':'application/json','X-Aelora':'1'},body:JSON.stringify({name:'备用模型',baseUrl:fixture,modelName:'second-model',apiKey:'test-key',protocol:'OpenAIChatCompletions'})});
       return response.json();
     },info.fixture);
     await page.reload();
@@ -381,6 +386,59 @@ const root = path.resolve(__dirname, '../..');
     assert.equal(await page.locator('#feed-preview .preview-ignored-list .preview-row').first().isVisible(),true);
     await page.locator('#feed-preview [data-back]').click();
     await page.locator('#modal-close').click();
+    const savedLocalDirectories=await page.evaluate(()=>({
+      current:localStorage.getItem('aelora.directories.local'),
+      legacy:localStorage.getItem('aria2fast.directories.local')
+    }));
+    await page.evaluate(()=>{
+      localStorage.setItem('aria2fast.directories.local',JSON.stringify(['/legacy/downloads']));
+      localStorage.removeItem('aelora.directories.local');
+    });
+    await page.locator('#quick-add').click();
+    await page.locator('#add-form select[name=nodeId]').selectOption('local');
+    assert.equal(await page.locator('#add-form input[name=directory]').inputValue(),'/legacy/downloads');
+    assert.equal(await page.evaluate(()=>localStorage.getItem('aelora.directories.local')),JSON.stringify(['/legacy/downloads']));
+    await page.locator('#modal-close').click();
+    await page.evaluate(saved=>{
+      if(saved.current===null)localStorage.removeItem('aelora.directories.local');
+      else localStorage.setItem('aelora.directories.local',saved.current);
+      if(saved.legacy===null)localStorage.removeItem('aria2fast.directories.local');
+      else localStorage.setItem('aria2fast.directories.local',saved.legacy);
+    },savedLocalDirectories);
+    const failedMigration=await page.evaluate(async()=>{
+      const {readPreference}=await import('/js/preferences.js');
+      localStorage.setItem('aria2fast.preference-test','legacy value');
+      localStorage.removeItem('aelora.preference-test');
+      const descriptor=Object.getOwnPropertyDescriptor(Storage.prototype,'setItem');
+      Storage.prototype.setItem=function(key,value){
+        if(key==='aelora.preference-test')throw new DOMException('Storage is full','QuotaExceededError');
+        return descriptor.value.call(this,key,value);
+      };
+      const value=readPreference('aelora.preference-test','aria2fast.preference-test');
+      Object.defineProperty(Storage.prototype,'setItem',descriptor);
+      localStorage.removeItem('aria2fast.preference-test');
+      return {value,current:localStorage.getItem('aelora.preference-test')};
+    });
+    assert.deepEqual(failedMigration,{value:'legacy value',current:null});
+    await page.evaluate(()=>{
+      localStorage.setItem('aria2fast.theme','dark');
+      localStorage.removeItem('aelora.theme');
+      const descriptor=Object.getOwnPropertyDescriptor(Storage.prototype,'setItem');
+      window.__nativeStorageSetItem=descriptor;
+      Storage.prototype.setItem=function(key,value){
+        if(key==='aelora.theme')throw new DOMException('Storage is full','QuotaExceededError');
+        return descriptor.value.call(this,key,value);
+      };
+    });
+    await page.addScriptTag({url:'/js/theme.js'});
+    assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+    assert.equal(await page.evaluate(()=>localStorage.getItem('aelora.theme')),null);
+    await page.evaluate(()=>{
+      Object.defineProperty(Storage.prototype,'setItem',window.__nativeStorageSetItem);
+      delete window.__nativeStorageSetItem;
+      window.setTheme('light');
+      localStorage.removeItem('aria2fast.theme');
+    });
     assert.deepEqual(errors, []);
     console.log('PASS browser: passwordless start, settings password set/login/logout/clear, add/pause task, subscription preview/save, anime detail, AI configuration/test, mobile navigation/overflow, auto/manual theme persistence; no JS errors');
   } finally {

@@ -8,19 +8,19 @@ Windows 和 macOS 在 HTTP 服务监听成功后打开默认浏览器，登录�
 
 同一数据目录仅允许运行一个实例（通过数据目录内的 `.instance.lock` 与 `.instance.json` 协调）：
 
-- 程序已在后台运行时，再次双击 `Aria2Fast.Web.exe` 或桌面快捷方式，会直接用默认浏览器打开当前运行实例的地址并立即退出，避免重复启动或本地 aria2 端口冲突。
+- 程序已在后台运行时，再次双击 `Aelora.exe` 或桌面快捷方式，会直接用默认浏览器打开当前运行实例的地址并立即退出，避免重复启动或本地 aria2 端口冲突。
 - Windows 桌面模式下自动常驻系统托盘，无命令行黑框：左键点击托盘图标打开界面，右键菜单提供打开界面、复制访问地址、打开下载/数据目录、开关开机自启、创建桌面快捷方式、重启本地 Aria2 以及安全退出程序；系统关机或注销时也会自动触发优雅退出以保存下载会话。
 - macOS 可以从 Finder 再次双击应用打开现有实例。菜单栏提供打开界面、复制访问地址、打开下载或数据目录、切换开机自启、重启本地 aria2 和安全退出；操作成功时显示系统通知，失败时弹出提示。程序正在退出时菜单操作不再执行。
 
 ## 版本与自动更新
 
-界面左下角（手机上在「设置中心 → 外观与访问 → 版本」）显示当前版本与更新状态，点击查看更新内容。程序启动 15 秒后检查 GitHub 最新正式版，之后每 12 小时检查一次，请求经过设置中的网络代理；可随时手动「检查更新」，`ARIA2FAST_UPDATE_CHECK=false` 关闭定时检查。从源码构建的开发版只显示最新版本，不自动更新。
+界面左下角（手机上在「设置中心 → 外观与访问 → 版本」）显示当前版本与更新状态，点击查看更新内容。程序启动 15 秒后检查 GitHub 最新正式版，之后每 12 小时检查一次，请求经过设置中的网络代理；可随时手动「检查更新」，`AELORA_UPDATE_CHECK=false` 关闭定时检查。从源码构建的开发版只显示最新版本，不自动更新。
 
 - **桌面版**：按系统和处理器选择安装包（Windows 使用 `win-x64.zip`，Windows on Arm 同样运行 x64 版；macOS 按芯片选择 `osx-arm64.dmg` 或 `osx-x64.dmg`）。默认在后台自动下载（可在设置中关闭「自动下载新版本」），按 GitHub 公布的 SHA256（或 Release 的 `SHA256SUMS.txt`）校验后解压到数据目录的 `update` 文件夹。点「重启并更新」后，程序保存 aria2 会话并退出，由新版本自带的安装程序替换程序文件后重新启动，打开的页面会自动刷新。
   - Windows 替换程序目录下除 `data` 以外的文件，已有的 `appsettings.json` 保留；macOS 替换「应用程序」中的应用。复制失败时恢复原文件并启动原版本，下次启动时在界面提示失败原因；安装记录在数据目录的 `update/update.log`。
   - 无法自动更新时会说明原因并提供下载链接：程序目录不可写入（例如放在需要管理员权限的目录）、macOS 应用直接从 DMG 运行或没有写入「应用程序」的权限、旧版平铺包、从源码运行。
 - **Docker**：提示在 compose 目录执行 `docker compose pull && docker compose up -d`，或拉取新镜像后重建容器。
-- **其他部署**（如 `ARIA2FAST_DESKTOP=false`）：提示新版本并链接到发行页。
+- **其他部署**（如 `AELORA_DESKTOP=false`）：提示新版本并链接到发行页。
 
 ## 设置中心的桌面集成
 
@@ -33,7 +33,7 @@ Windows 和 macOS 在 HTTP 服务监听成功后打开默认浏览器，登录�
 
 关闭浏览器后服务继续运行。移动程序或数据目录后，应关闭再开启自启，并重新创建使用旧路径的快捷方式。macOS 系统可能要求允许后台项目。升级前先退出服务，具体路径见 [部署与配置](DEPLOYMENT.md#windows--macos-发行包)。
 
-Docker 不打开浏览器，也不显示桌面选项与托盘，相关 API 同时拒绝操作。其他无桌面部署可设置 `ARIA2FAST_DESKTOP=false`。目前仅 Windows、macOS 支持桌面集成。
+Docker 不打开浏览器，也不显示桌面选项与托盘，相关 API 同时拒绝操作。其他无桌面部署可设置 `AELORA_DESKTOP=false`。目前仅 Windows、macOS 支持桌面集成。
 
 ## 发布方式
 
@@ -42,7 +42,7 @@ Docker 不打开浏览器，也不显示桌面选项与托盘，相关 API 同�
 桌面 Release 改用 `Properties/PublishProfiles/Desktop.pubxml`：自包含单文件、不裁剪、不开启 AOT，运行无需另装 .NET；Windows 目标同时设为 `WinExe`（无控制台黑框）并嵌入多尺寸应用图标。原生运行时依赖由单文件自动解压。`wwwroot`、配置文件、aria2 及其动态库和许可证仍随压缩包提供，因此“单文件”指 Web 主程序，不是整个下载器只有一个文件。
 
 ```sh
-dotnet publish src/Aria2Fast.Web -c Release -r win-x64 -p:PublishProfile=Desktop -o artifacts/publish
+dotnet publish src/Aelora -c Release -r win-x64 -p:PublishProfile=Desktop -o artifacts/publish
 ```
 
 macOS 使用 `osx-x64` 或 `osx-arm64`，并以 `-p:IncludeNativeLibrariesForSelfExtract=false` 发布 DMG 的主程序。Docker 使用常规框架依赖发布。

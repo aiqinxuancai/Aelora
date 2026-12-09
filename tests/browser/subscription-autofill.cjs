@@ -9,7 +9,7 @@ module.exports=async function verifySubscriptionAutofill(page,fixture){
   const values=()=>page.locator('#sub-form').evaluate(form=>Object.fromEntries(['namePath','season','name','url','directory','filter','excludeFilter','nodeId','enabled'].map(name=>[name,form.elements[name].type==='checkbox'?form.elements[name].checked:form.elements[name].value])));
   const subscriptions=()=>page.evaluate(()=>fetch('/api/subscriptions').then(r=>r.json()));
   const initial=await subscriptions();
-  const directoryHistory=await page.evaluate(()=>Object.entries(localStorage).filter(([key])=>key.startsWith('aria2fast.directories.')));
+  const directoryHistory=await page.evaluate(()=>Object.entries(localStorage).filter(([key])=>key.startsWith('aelora.directories.')));
   const viewport=page.viewportSize();
   const result={namePath:'AI 测试作品',season:2,name:'AI 测试订阅'};
   let profile,saved,receive,pending;
@@ -66,7 +66,7 @@ module.exports=async function verifySubscriptionAutofill(page,fixture){
 
     let request=await start();
     assert.deepEqual(request.body,{url:fixture+'/feed?autofill=1'});
-    assert.equal(request.headers['x-aria2fast'],'1');
+    assert.equal(request.headers['x-aelora'],'1');
     assert.equal(await button().getAttribute('aria-busy'),'true');
     assert.equal(await button().isDisabled(),true);
     assert.equal(await page.locator('#sub-form [type=submit]').isDisabled(),true,'Saving waits for the requested information');
@@ -164,7 +164,7 @@ module.exports=async function verifySubscriptionAutofill(page,fixture){
       const {api,refreshConfig}=await import('/js/core.js');
       if(saved)await api('/subscriptions/'+saved.id,'DELETE');
       if(profile)await api('/ai/profiles/'+profile.id,'DELETE');
-      for(const key of Object.keys(localStorage))if(key.startsWith('aria2fast.directories.'))localStorage.removeItem(key);
+      for(const key of Object.keys(localStorage))if(key.startsWith('aelora.directories.'))localStorage.removeItem(key);
       for(const [key,value] of directoryHistory)localStorage.setItem(key,value);
       await refreshConfig();
     },{profile,saved,directoryHistory});

@@ -41,7 +41,7 @@ jobs:
         run: |
           $publishOptions = @()
           if ($IsMacOS) { $publishOptions += '-p:IncludeNativeLibrariesForSelfExtract=false' }
-          dotnet publish src/Aria2Fast.Web -c Release -r $env:RID -p:PublishProfile=Desktop -o artifacts/publish -p:InformationalVersion=$env:RELEASE_TAG @publishOptions
+          dotnet publish src/Aelora -c Release -r $env:RID -p:PublishProfile=Desktop -o artifacts/publish -p:InformationalVersion=$env:RELEASE_TAG @publishOptions
           if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
           Copy-Item LICENSE.txt,THIRD-PARTY-NOTICES.md,README.md artifacts/publish/
       - name: Bundle Windows aria2
@@ -55,7 +55,7 @@ jobs:
           brew install aria2
           python3 scripts/bundle-macos.py artifacts/publish/aria2
           cp scripts/start-macos.command artifacts/publish/Start.command
-          chmod +x artifacts/publish/Start.command artifacts/publish/Aria2Fast.Web
+          chmod +x artifacts/publish/Start.command artifacts/publish/Aelora
       - name: Verify packaged app with real aria2 download
         shell: pwsh
         env:
@@ -89,7 +89,7 @@ jobs:
           RID: ${{ matrix.rid }}
         run: |
           New-Item -ItemType Directory -Force artifacts/release | Out-Null
-          Compress-Archive -Path artifacts/publish/* -DestinationPath "artifacts/release/Aria2Fast.Web-$env:RID.zip"
+          Compress-Archive -Path artifacts/publish/* -DestinationPath "artifacts/release/Aelora-$env:RID.zip"
       - name: Assemble, sign and package macOS application
         if: runner.os == 'macOS'
         env:
@@ -103,16 +103,16 @@ jobs:
           APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
         run: |
           python3 scripts/bundle-macos-app.py artifacts/publish artifacts/macos-app "$RELEASE_TAG" \
-            --dmg "artifacts/release/Aria2Fast.Web-$RID.dmg"
+            --dmg "artifacts/release/Aelora-$RID.dmg"
           /usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' \
-            'artifacts/macos-app/Aria2Fast Web.app/Contents/Info.plist' > "artifacts/release/$RID.minimum-macos"
+            'artifacts/macos-app/Aelora.app/Contents/Info.plist' > "artifacts/release/$RID.minimum-macos"
       - name: Verify signed macOS application from the disk image
         if: runner.os == 'macOS'
         env:
           RID: ${{ matrix.rid }}
         run: |
-          python3 tests/macos_app.py 'artifacts/macos-app/Aria2Fast Web.app' \
-            "artifacts/release/Aria2Fast.Web-$RID.dmg"
+          python3 tests/macos_app.py 'artifacts/macos-app/Aelora.app' \
+            "artifacts/release/Aelora-$RID.dmg"
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.rid }}
@@ -203,7 +203,7 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         shell: bash
         run: |
-          git archive --format=tar.gz --output=dist/Aria2Fast.Web-source.tar.gz HEAD
+          git archive --format=tar.gz --output=dist/Aelora-source.tar.gz HEAD
           cd dist
           {
             printf '### macOS system requirements\n\n'
@@ -215,7 +215,7 @@ jobs:
           flags=()
           if [[ "$RELEASE_TAG" == *-* ]]; then flags+=(--prerelease); fi
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" --verify-tag --title "Aria2Fast Web $RELEASE_TAG" \
+            gh release create "$RELEASE_TAG" --verify-tag --title "Aelora $RELEASE_TAG" \
               --generate-notes --notes-file ../macos-release-notes.md "${flags[@]}"
           fi
           gh release upload "$RELEASE_TAG" ./* --clobber

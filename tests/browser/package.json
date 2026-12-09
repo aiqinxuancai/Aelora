@@ -1,5 +1,5 @@
 {
   "private": true,
-  "name": "aria2fast-browser-tests",
+  "name": "aelora-browser-tests",
   "devDependencies": { "playwright": "1.62.0" }
 }

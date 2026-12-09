@@ -15,7 +15,7 @@ urlopen = direct.open
 
 root = Path(__file__).resolve().parents[1]
 publish = os.environ.get('TEST_PUBLISH_DIR')
-command = [str(Path(publish).resolve() / ('Aria2Fast.Web.exe' if os.name == 'nt' else 'Aria2Fast.Web'))] if publish else ['dotnet', str(root / 'src/Aria2Fast.Web/bin/Release/net10.0/Aria2Fast.Web.dll')]
+command = [str(Path(publish).resolve() / ('Aelora.exe' if os.name == 'nt' else 'Aelora'))] if publish else ['dotnet', str(root / 'src/Aelora/bin/Release/net10.0/Aelora.dll')]
 with tempfile.TemporaryDirectory(prefix='aria-desktop-test-') as data, socket.socket() as occupied:
     # Reserve two consecutive ports, leaving the third free for retry.
     while True:
@@ -33,12 +33,12 @@ with tempfile.TemporaryDirectory(prefix='aria-desktop-test-') as data, socket.so
             occupied = socket.socket()
     occupied.listen()
     second.listen()
-    env = {**os.environ, 'ARIA2FAST_DATA_DIR': data, 'ARIA2FAST_LOCAL_ENABLED': 'false',
-           'ARIA2FAST_DESKTOP': 'false',
+    env = {**os.environ, 'AELORA_DATA_DIR': data, 'AELORA_LOCAL_ENABLED': 'false',
+           'AELORA_DESKTOP': 'false',
            'ASPNETCORE_URLS': f'http://127.0.0.1:{port}'}
-    env.pop('ARIA2FAST_PASSWORD', None)
+    env.pop('AELORA_PASSWORD', None)
     with open(Path(data) / 'startup.log', 'w', encoding='utf-8') as log:
-        process = subprocess.Popen(command, env=env, cwd=data if publish else root / 'src/Aria2Fast.Web', stdout=log, stderr=subprocess.STDOUT)
+        process = subprocess.Popen(command, env=env, cwd=data if publish else root / 'src/Aelora', stdout=log, stderr=subprocess.STDOUT)
         try:
             base = f'http://127.0.0.1:{port + 2}'
             for attempt in range(150):
@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory(prefix='aria-desktop-test-') as data, socket.so
             def api(path, method='GET', body=None):
                 request = Request(base + '/api' + path, method=method,
                     data=json.dumps(body).encode() if body is not None else None,
-                    headers={'Content-Type':'application/json', 'X-Aria2Fast':'1'})
+                    headers={'Content-Type':'application/json', 'X-Aelora':'1'})
                 return json.load(client.open(request))
             assert api('/auth') == {'authenticated': True, 'passwordRequired': False}
             state = api('/state')
@@ -80,7 +80,7 @@ with tempfile.TemporaryDirectory(prefix='aria-desktop-test-') as data, socket.so
             assert info_path.exists()
             info = json.loads(info_path.read_text(encoding='utf-8'))
             assert info['url'] == base + '/'
-            dup = subprocess.run(command, env=env, cwd=data if publish else root / 'src/Aria2Fast.Web', capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=15)
+            dup = subprocess.run(command, env=env, cwd=data if publish else root / 'src/Aelora', capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=15)
             assert dup.returncode != 0, dup.stdout + dup.stderr
             assert base + '/' in dup.stderr, dup.stderr
             assert urlopen(base + '/healthz', timeout=2).status == 200
@@ -104,11 +104,11 @@ with tempfile.TemporaryDirectory(prefix='aria-desktop-test-') as data, socket.so
             loopback.close()
             loopback = socket.socket()
     loopback.listen()
-    env = {**os.environ, 'ARIA2FAST_DATA_DIR': data, 'ARIA2FAST_LOCAL_ENABLED': 'false', 'ARIA2FAST_DESKTOP': 'false',
-           'ARIA2FAST_UPDATE_CHECK': 'false', 'ASPNETCORE_URLS': f'http://0.0.0.0:{port}'}
-    env.pop('ARIA2FAST_PASSWORD', None)
+    env = {**os.environ, 'AELORA_DATA_DIR': data, 'AELORA_LOCAL_ENABLED': 'false', 'AELORA_DESKTOP': 'false',
+           'AELORA_UPDATE_CHECK': 'false', 'ASPNETCORE_URLS': f'http://0.0.0.0:{port}'}
+    env.pop('AELORA_PASSWORD', None)
     with open(Path(data) / 'startup.log', 'w', encoding='utf-8') as log:
-        process = subprocess.Popen(command, env=env, cwd=data if publish else root / 'src/Aria2Fast.Web', stdout=log, stderr=subprocess.STDOUT)
+        process = subprocess.Popen(command, env=env, cwd=data if publish else root / 'src/Aelora', stdout=log, stderr=subprocess.STDOUT)
         try:
             base = f'http://127.0.0.1:{port + 1}'
             for attempt in range(150):

@@ -28,7 +28,7 @@ publish = Path(os.environ['TEST_PUBLISH_DIR']).resolve()
 source = Path(os.environ.get('TEST_UPDATE_SOURCE') or publish).resolve()
 expected_version = os.environ.get('TEST_UPDATE_EXPECTED_VERSION')
 opener = build_opener(ProxyHandler({}))
-PACKAGE = 'Aria2Fast.Web-win-x64.zip'
+PACKAGE = 'Aelora-win-x64.zip'
 
 
 def free_port():
@@ -39,7 +39,7 @@ def free_port():
 
 def api(base, path, method='GET'):
     request = Request(base + '/api' + path, method=method, data=b'' if method == 'POST' else None,
-                      headers={'X-Aria2Fast': '1', 'Content-Type': 'application/json'})
+                      headers={'X-Aelora': '1', 'Content-Type': 'application/json'})
     with opener.open(request, timeout=10) as response:
         return json.load(response)
 
@@ -57,9 +57,9 @@ def eventually(check, description, timeout=120):
     raise AssertionError(description)
 
 
-with tempfile.TemporaryDirectory(prefix='aria2fast-update-') as folder:
+with tempfile.TemporaryDirectory(prefix='aelora-update-') as folder:
     root = Path(folder)
-    app = root / 'Aria2Fast Web'
+    app = root / 'Aelora'
     shutil.copytree(publish, app, ignore=shutil.ignore_patterns('data'))
     package = root / 'server' / PACKAGE
     package.parent.mkdir()
@@ -97,11 +97,11 @@ with tempfile.TemporaryDirectory(prefix='aria2fast-update-') as folder:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     port = free_port()
     base = f'http://127.0.0.1:{port}'
-    env = {**os.environ, 'ARIA2FAST_DESKTOP': 'true', 'ARIA2FAST_LOCAL_ENABLED': 'false', 'ARIA2FAST_UPDATE_CHECK': 'false',
-           'ARIA2FAST_UPDATE_URL': f'http://127.0.0.1:{server.server_port}/releases/latest', 'ASPNETCORE_URLS': base}
-    env.pop('ARIA2FAST_PASSWORD', None)
-    env.pop('ARIA2FAST_DATA_DIR', None)
-    first = subprocess.Popen([str(app / 'Aria2Fast.Web.exe'), '--autostart'], cwd=root, env=env)
+    env = {**os.environ, 'AELORA_DESKTOP': 'true', 'AELORA_LOCAL_ENABLED': 'false', 'AELORA_UPDATE_CHECK': 'false',
+           'AELORA_UPDATE_URL': f'http://127.0.0.1:{server.server_port}/releases/latest', 'ASPNETCORE_URLS': base}
+    env.pop('AELORA_PASSWORD', None)
+    env.pop('AELORA_DATA_DIR', None)
+    first = subprocess.Popen([str(app / 'Aelora.exe'), '--autostart'], cwd=root, env=env)
     data = app / 'data'
     current_pid = first.pid
     try:

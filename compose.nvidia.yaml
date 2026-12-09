@@ -2,9 +2,9 @@
 #   docker compose -f compose.yaml -f compose.nvidia.yaml up -d
 # Then choose "NVIDIA NVENC" in Settings → 媒体库 → 转码 and press "测试编码器".
 services:
-  aria2fast:
+  aelora:
     # The image variant with ffmpeg; the toolkit mounts the driver's encoder libraries into it.
-    image: ${ARIA2FAST_IMAGE:-ghcr.io/aiqinxuancai/aria2fast.web:latest-ffmpeg}
+    image: ${AELORA_IMAGE:-ghcr.io/aiqinxuancai/aelora:latest-ffmpeg}
     environment:
       NVIDIA_VISIBLE_DEVICES: all
       # "video" provides libnvidia-encode, which NVENC needs.

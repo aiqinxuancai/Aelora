@@ -38,7 +38,7 @@ def eventually(check, description, timeout=25):
 def api(base, endpoint, body=None, *, method=None):
     payload = json.dumps(body).encode() if body is not None else None
     request = Request(base + '/api' + endpoint, data=payload, method=method,
-                      headers={'Content-Type': 'application/json', 'X-Aria2Fast': '1'})
+                      headers={'Content-Type': 'application/json', 'X-Aelora': '1'})
     with CLIENT.open(request, timeout=15) as response:
         return json.load(response)
 
@@ -59,7 +59,7 @@ def diagnose(port, attempts):
     for command in (['/usr/sbin/lsof', '-nP', f'-iTCP:{port}'], ['/bin/ps', '-axo', 'pid,ppid,stat,%cpu,etime,command']):
         lines = subprocess.run(command, capture_output=True, text=True).stdout.splitlines()
         if command[0] == '/bin/ps':
-            lines = lines[:1] + [line for line in lines[1:] if any(name in line for name in ('Aria2Fast', 'aria2c', 'Safari'))]
+            lines = lines[:1] + [line for line in lines[1:] if any(name in line for name in ('Aelora', 'aria2c', 'Safari'))]
         print('$ ' + ' '.join(command), *lines, sep='\n', file=sys.stderr)
 
 
@@ -77,7 +77,8 @@ def content(path):
 def verify_bundle(app):
     contents = app / 'Contents'
     info = plistlib.loads((contents / 'Info.plist').read_bytes())
-    assert info['CFBundleIdentifier'] == 'com.aria2fast.web', info
+    assert info['CFBundleIdentifier'] == 'com.aelora.app', info
+    assert info['CFBundleName'] == info['CFBundleDisplayName'] == 'Aelora', info
     assert info['LSUIElement'] is True, info
     assert int(info['LSMinimumSystemVersion'].split('.')[0]) >= 15, info
     assert (contents / 'Resources/AppIcon.icns').is_file()
@@ -92,7 +93,7 @@ def copy_app(source, dmg, root):
         run('/usr/bin/ditto', str(source), str(app))
         return app
 
-    mount = root / 'Install Aria2Fast Web'
+    mount = root / 'Install Aelora'
     mount.mkdir()
     run('/usr/bin/hdiutil', 'verify', str(dmg), stdout=subprocess.DEVNULL)
     run('/usr/bin/hdiutil', 'attach', '-readonly', '-nobrowse', '-mountpoint', str(mount), str(dmg))
@@ -131,12 +132,12 @@ def quit_server(data, current, executable):
 
 def launch_services(app, base, data, output):
     run('/usr/bin/open', '--stdout', str(output), '--stderr', str(output), str(app), '--args',
-        '--urls', base, '--ARIA2FAST_DATA_DIR', str(data), '--ARIA2FAST_LOCAL_ENABLED', 'true',
-        '--ARIA2FAST_DESKTOP', 'true')
+        '--urls', base, '--AELORA_DATA_DIR', str(data), '--AELORA_LOCAL_ENABLED', 'true',
+        '--AELORA_DESKTOP', 'true')
 
 
 def verify_runtime(app, root):
-    executable = app / 'Contents/MacOS/Aria2Fast.Web'
+    executable = app / 'Contents/MacOS/Aelora'
     aria2 = app / 'Contents/Helpers/aria2c'
     data = root / 'Data with spaces'
     data.mkdir()
@@ -144,9 +145,9 @@ def verify_runtime(app, root):
         'localRpcPort': free_port(), 'localBtPort': free_port(), 'localDhtPort': free_port(),
         'trackerAutoUpdate': False,
     }}), encoding='utf-8')
-    env = dict(os.environ, ARIA2FAST_DATA_DIR=str(data), ARIA2FAST_DESKTOP='true',
-               ARIA2FAST_LOCAL_ENABLED='true', ASPNETCORE_ENVIRONMENT='Production')
-    env.pop('ARIA2FAST_PASSWORD', None)
+    env = dict(os.environ, AELORA_DATA_DIR=str(data), AELORA_DESKTOP='true',
+               AELORA_LOCAL_ENABLED='true', ASPNETCORE_ENVIRONMENT='Production')
+    env.pop('AELORA_PASSWORD', None)
     url = f'http://127.0.0.1:{free_port()}'
     aqua = run('/bin/launchctl', 'managername', capture_output=True, text=True).stdout.strip() == 'Aqua'
     launcher = [str(executable), '--urls', url]
@@ -170,7 +171,7 @@ def verify_runtime(app, root):
         assert current['openedBrowser'] is True, current
         eventually(lambda: live_processes(executable) == [current['processId']], 'Expected exactly one server')
         page = eventually(lambda: first_page(base, attempts), 'The server did not answer its first page request', timeout=60)
-        assert b'Aria2Fast' in page
+        assert b'Aelora' in page
         with CLIENT.open(base + '/js/desktop-settings.js', timeout=5) as script:
             assert b'desktopSettings' in script.read()
         state = api(base, '/state')
@@ -215,9 +216,9 @@ def verify_runtime(app, root):
                 server.shutdown()
 
         home = root / 'Test Home'
-        agent = home / 'Library/LaunchAgents/com.aria2fast.web.plist'
+        agent = home / 'Library/LaunchAgents/com.aelora.app.plist'
+        legacy_agent = home / 'Library/LaunchAgents/com.aria2fast.web.plist'
         agent.parent.mkdir(parents=True)
-        agent.touch()
         auto_log = data / 'autostart.log'
         logs.append(auto_log)
         with auto_log.open('w', encoding='utf-8') as output:
@@ -226,17 +227,47 @@ def verify_runtime(app, root):
             try:
                 current = eventually(lambda: instance(data), 'Direct login start did not publish its address')
                 assert current['processId'] == auto.pid and current['openedBrowser'] is False, current
-                # Prove the app reads the isolated home before asking it to write a LaunchAgent there.
-                installed = api(url, '/state')['desktop']['autoStart']
-                agent.unlink()
-                assert installed and not api(url, '/state')['desktop']['autoStart']
-                assert api(url, '/desktop/autostart', {'enabled': True}, method='PUT')['autoStart']
+
+                def auto_start_status():
+                    return api(url, '/state')['desktop']
+
+                legacy_agent.write_bytes(b'')
+                status = auto_start_status()
+                assert not status['autoStart'] and not status['legacyAutoStart'], status
+
+                legacy_agent.write_text('<plist><dict><key>ProgramArguments</key>', encoding='utf-8')
+                status = auto_start_status()
+                assert not status['autoStart'] and not status['legacyAutoStart'], status
+
+                legacy_agent.write_bytes(plistlib.dumps({'ProgramArguments': [str(root / 'missing' / 'Aelora')]}))
+                status = auto_start_status()
+                assert not status['autoStart'] and not status['legacyAutoStart'], status
+
+                def write_legacy_agent(target):
+                    with legacy_agent.open('wb') as output:
+                        plistlib.dump({'Label': 'com.aria2fast.web',
+                                       'ProgramArguments': [str(target), '--server', '--autostart']}, output)
+
+                write_legacy_agent(executable)
+                status = auto_start_status()
+                assert not status['autoStart'] and status['legacyAutoStart'], status
+                assert not api(url, '/desktop/autostart', {'enabled': False}, method='PUT')['autoStart']
+                assert not agent.exists() and not legacy_agent.exists()
+                status = auto_start_status()
+                assert not status['autoStart'] and not status['legacyAutoStart'], status
+
+                write_legacy_agent(executable)
+                assert auto_start_status()['legacyAutoStart']
+                status = api(url, '/desktop/autostart', {'enabled': True}, method='PUT')
+                assert status['autoStart'] and not status['legacyAutoStart'], status
+                assert agent.exists() and not legacy_agent.exists()
                 plist = plistlib.loads(agent.read_bytes())
                 assert plist['ProgramArguments'] == [str(executable), '--server', '--autostart',
-                                                      '--urls', url, '--ARIA2FAST_DATA_DIR', str(data)], plist
+                                                      '--urls', url, '--AELORA_DATA_DIR', str(data)], plist
                 assert plist['RunAtLoad'] and plist['StandardOutPath'] == str(data / 'desktop.log'), plist
-                assert not api(url, '/desktop/autostart', {'enabled': False}, method='PUT')['autoStart']
-                assert not agent.exists()
+                status = api(url, '/desktop/autostart', {'enabled': False}, method='PUT')
+                assert not status['autoStart'] and not status['legacyAutoStart'], status
+                assert not agent.exists() and not legacy_agent.exists()
                 quit_server(data, current, executable)
                 assert auto.wait(timeout=5) == 0
             finally:
@@ -287,7 +318,7 @@ def main():
     parser.add_argument('app', type=Path)
     parser.add_argument('dmg', nargs='?', type=Path)
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix='aria2fast-macos-') as folder:
+    with tempfile.TemporaryDirectory(prefix='aelora-macos-') as folder:
         root = Path(folder).resolve()
         app = copy_app(args.app.resolve(), args.dmg.resolve() if args.dmg else None, root)
         verify_runtime(app, root)

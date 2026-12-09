@@ -26,10 +26,10 @@ def main():
     client = request.build_opener(request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
     try:
         def upload(filename, content):
-            boundary = 'Aria2FastTestBoundary'
+            boundary = 'AeloraTestBoundary'
             body = (f'--{boundary}\r\nContent-Disposition: form-data; name="nodeId"\r\n\r\nlocal\r\n'
                     f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\nContent-Type: application/octet-stream\r\n\r\n').encode() + content + f'\r\n--{boundary}--\r\n'.encode()
-            req = request.Request(base + '/api/tasks/upload', data=body, headers={'Content-Type': 'multipart/form-data; boundary=' + boundary, 'X-Aria2Fast': '1'})
+            req = request.Request(base + '/api/tasks/upload', data=body, headers={'Content-Type': 'multipart/form-data; boundary=' + boundary, 'X-Aelora': '1'})
             return json.load(client.open(req, timeout=30))
 
         def wait_status(gid, expected, timeout=15):

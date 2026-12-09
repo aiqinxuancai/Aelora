@@ -22,6 +22,12 @@ from macos_macho import minimum_macos
 
 
 class BundleTests(unittest.TestCase):
+    def test_app_bundle_uses_aelora_identity(self):
+        bundle = runpy.run_path(str(APP_SCRIPT))
+        self.assertEqual(bundle['NAME'], 'Aelora')
+        self.assertEqual(bundle['EXECUTABLE'], 'Aelora')
+        self.assertEqual(bundle['BUNDLE_IDENTIFIER'], 'com.aelora.app')
+
     def exercise(self, fail_edit=False):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()

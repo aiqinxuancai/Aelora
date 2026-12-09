@@ -18,8 +18,9 @@ import time
 from macos_macho import minimum_macos, version_key
 
 
-NAME = 'Aria2Fast Web'
-EXECUTABLE = 'Aria2Fast.Web'
+NAME = 'Aelora'
+EXECUTABLE = 'Aelora'
+BUNDLE_IDENTIFIER = 'com.aelora.app'
 ICON = Path(__file__).resolve().parents[1] / 'assets/AppIcon.png'
 SIGNING_SECRETS = (
     'MACOS_CERT_P12', 'MACOS_CERT_PASSWORD', 'APPLE_TEAM_ID',
@@ -113,7 +114,7 @@ def prepare_app(publish, app, work, tag):
     minimum = max(minimums, key=version_key)
     with (contents / 'Info.plist').open('wb') as output:
         plistlib.dump({
-            'CFBundleIdentifier': 'com.aria2fast.web',
+            'CFBundleIdentifier': BUNDLE_IDENTIFIER,
             'CFBundleName': NAME,
             'CFBundleDisplayName': NAME,
             'CFBundleExecutable': EXECUTABLE,

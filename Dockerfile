@@ -1,12 +1,12 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /source
-COPY src/Aria2Fast.Web/Aria2Fast.Web.csproj src/Aria2Fast.Web/
-RUN dotnet restore src/Aria2Fast.Web/Aria2Fast.Web.csproj
-COPY src/Aria2Fast.Web/ src/Aria2Fast.Web/
+COPY src/Aelora/Aelora.csproj src/Aelora/
+RUN dotnet restore src/Aelora/Aelora.csproj
+COPY src/Aelora/ src/Aelora/
 # Release images pass the tag (--build-arg APP_VERSION=v1.2.3), shown in the app and compared with new releases.
 # Without it the image reports a development build, which never offers updates.
 ARG APP_VERSION=
-RUN dotnet publish src/Aria2Fast.Web/Aria2Fast.Web.csproj -c Release --no-restore -o /out /p:UseAppHost=false ${APP_VERSION:+-p:InformationalVersion=$APP_VERSION}
+RUN dotnet publish src/Aelora/Aelora.csproj -c Release --no-restore -o /out /p:UseAppHost=false ${APP_VERSION:+-p:InformationalVersion=$APP_VERSION}
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 # --build-arg WITH_FFMPEG=true adds the distribution's ffmpeg for remuxing / transcoding in the media library, plus VAAPI
@@ -25,12 +25,12 @@ WORKDIR /app
 COPY --from=build /out/ ./
 COPY LICENSE.txt THIRD-PARTY-NOTICES.md ./
 ENV ASPNETCORE_URLS=http://0.0.0.0:8080 \
-    ARIA2FAST_DESKTOP=false \
-    ARIA2FAST_DATA_DIR=/data \
-    ARIA2FAST_DOWNLOAD_DIR=/downloads \
+    AELORA_DESKTOP=false \
+    AELORA_DEFAULT_DATA_DIR=/data \
+    AELORA_DEFAULT_DOWNLOAD_DIR=/downloads \
     DOTNET_EnableDiagnostics=0
 USER app
 EXPOSE 8080 16888/tcp 16888/udp
 VOLUME ["/data", "/downloads"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD curl --fail --silent http://127.0.0.1:8080/healthz || exit 1
-ENTRYPOINT ["/usr/bin/tini", "--", "dotnet", "Aria2Fast.Web.dll"]
+ENTRYPOINT ["/usr/bin/tini", "--", "dotnet", "Aelora.dll"]

@@ -26,7 +26,7 @@ module.exports=async(page,info,browser)=>{
   fs.writeFileSync(first.replace(/\.webm$/,'.danmaku.xml'),'<i><d p="0.12,1,25,16777215,0,0,0,1">滚动弹幕</d><d p="2.05,5,25,65280,0,0,0,2">&lt;b&gt;顶部弹幕&lt;/b&gt;</d></i>');
   fs.writeFileSync(first.replace(/\.webm$/,'.json'),JSON.stringify([{time:0.2,text:'另一组弹幕',mode:'top'}]));
   fs.writeFileSync(path.join(downloads,'[ANi] Broken Show - 01 [1080P].mp4'),'not a video');
-  const api=async(p,method='GET',data)=>{const r=await page.request.fetch(info.base+'/api'+p,{method,headers:{'X-Aria2Fast':'1'},data});assert(r.ok(),p+' '+r.status());return r.json().catch(()=>null);};
+  const api=async(p,method='GET',data)=>{const r=await page.request.fetch(info.base+'/api'+p,{method,headers:{'X-Aelora':'1'},data});assert(r.ok(),p+' '+r.status());return r.json().catch(()=>null);};
   const original=(await api('/state')).settings;
   await api('/settings','PUT',{...original,library:{...original.library,autoDanmaku:true,danmakuServer:info.fixture}});
   const onlineRoute='**/api/library/episodes/*/danmaku/online';
@@ -78,14 +78,22 @@ module.exports=async(page,info,browser)=>{
   await page.locator('#modal-close').click();
 
   // Play: autoplay after the click, Simplified Chinese subtitles first, top-aligned ASS line with its line break.
+  await page.evaluate(()=>{
+    localStorage.setItem('aria2fast.subtitle',JSON.stringify({language:'zh-Hans',label:'简体中文'}));
+    localStorage.removeItem('aelora.subtitle');
+    localStorage.setItem('aria2fast.danmaku',JSON.stringify({enabled:true,opacity:75}));
+    localStorage.removeItem('aelora.danmaku');
+  });
   await page.locator('.library-actions a.primary',{hasText:'播放 第 1 集'}).click();
   await page.waitForFunction(()=>{const v=document.querySelector('#player');return v&&v.readyState>=2&&!v.paused&&v.videoWidth===320;},null,{timeout:15000});
   assert.equal(await page.locator('nav a[data-page=library]').getAttribute('class'),'active');
   assert.deepEqual(await page.evaluate(()=>[...document.querySelector('#player').textTracks].map(t=>t.label+'|'+t.mode)),['简体中文 · ASS|showing','繁體中文 · SRT|disabled']);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('aelora.subtitle')),JSON.stringify({language:'zh-Hans',label:'简体中文'}));
+  assert.equal(await page.evaluate(()=>localStorage.getItem('aelora.danmaku')),JSON.stringify({enabled:true,opacity:75}));
   await page.waitForFunction(()=>[...document.querySelector('#player').textTracks].find(t=>t.mode==='showing')?.cues?.length>0);
   assert.deepEqual(await page.evaluate(()=>{const c=[...document.querySelector('#player').textTracks].find(t=>t.mode==='showing').cues[0];return [c.text,c.line];}),['简体字幕\n第二行',0]);
   await page.locator('#player-subtitle').selectOption('t1');
-  assert.equal(await page.evaluate(()=>localStorage.getItem('aria2fast.subtitle')),JSON.stringify({language:'zh-Hant',label:'繁體中文'}));
+  assert.equal(await page.evaluate(()=>localStorage.getItem('aelora.subtitle')),JSON.stringify({language:'zh-Hant',label:'繁體中文'}));
   fs.mkdirSync(path.join(root,'artifacts/screenshots'),{recursive:true});
   await page.screenshot({path:path.join(root,'artifacts/screenshots/library-player.png')});
 

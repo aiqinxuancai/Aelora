@@ -12,7 +12,7 @@ module.exports=async(page,info)=>{
   const made=spawnSync(python,['tests/media_fixtures.py',path.join(info.data,'downloads','transcode')],{cwd:root,encoding:'utf8',env:{...process.env,PYTHONUTF8:'1'},timeout:300000});
   assert.equal(made.status,0,made.stderr);
   const files=JSON.parse(made.stdout).files;
-  const api=async(p,method='GET',data)=>{const r=await page.request.fetch(info.base+'/api'+p,{method,headers:{'X-Aria2Fast':'1'},data});assert(r.ok(),p+' '+r.status()+' '+await r.text());return r.json().catch(()=>null);};
+  const api=async(p,method='GET',data)=>{const r=await page.request.fetch(info.base+'/api'+p,{method,headers:{'X-Aelora':'1'},data});assert(r.ok(),p+' '+r.status()+' '+await r.text());return r.json().catch(()=>null);};
   const settings=(await api('/state')).settings;
   await api('/settings','PUT',{...settings,library:{...settings.library,transcoding:true,ffmpegPath:path.dirname(tools.ffmpeg)}});
   await api('/library/scan','POST');

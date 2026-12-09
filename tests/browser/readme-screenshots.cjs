@@ -310,7 +310,7 @@ async function postersReady(page) {
 
 (async () => {
   fs.mkdirSync(out, { recursive: true });
-  const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'aria2fast-shots-'));
+  const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'aelora-shots-'));
   const server = spawn(process.env.PYTHON || 'python', ['tests/integration.py', '--serve'], { cwd: root, stdio: ['pipe', 'pipe', 'inherit'] });
   let browser;
   try {

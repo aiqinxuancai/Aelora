@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 // Resource search mode, detail-page cross-source search and source settings, against the integration fixtures.
 module.exports=async function verifyAnimeSearch(page,fixture){
   await page.evaluate(async fixture=>{
-    const call=(path,method,body)=>fetch('/api'+path,{method,headers:{'Content-Type':'application/json','X-Aria2Fast':'1'},body:JSON.stringify(body)}).then(async r=>{if(!r.ok)throw new Error(await r.text());});
+    const call=(path,method,body)=>fetch('/api'+path,{method,headers:{'Content-Type':'application/json','X-Aelora':'1'},body:JSON.stringify(body)}).then(async r=>{if(!r.ok)throw new Error(await r.text());});
     const settings=(await fetch('/api/state').then(r=>r.json())).settings;
     for(const [key,path] of [['acgRip','/acgrip'],['nyaa','/nyaa/'],['dmhy','/dmhy'],['acgnx','/acgnx']])settings.animeSources[key]={enabled:true,baseUrl:fixture+path};
     await call('/settings','PUT',settings);

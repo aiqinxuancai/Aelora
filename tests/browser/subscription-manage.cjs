@@ -6,7 +6,7 @@ const path=require('node:path');
 module.exports=async function verifySubscriptionManagement(page,fixture,data){
   await require('./subscription-directory.cjs')(page,fixture);
   const create=body=>page.evaluate(async body=>{
-    const r=await fetch('/api/subscriptions',{method:'POST',headers:{'Content-Type':'application/json','X-Aria2Fast':'1'},body:JSON.stringify(body)});
+    const r=await fetch('/api/subscriptions',{method:'POST',headers:{'Content-Type':'application/json','X-Aelora':'1'},body:JSON.stringify(body)});
     if(!r.ok)throw new Error(await r.text());
     return r.json();
   },body);
@@ -111,7 +111,7 @@ module.exports=async function verifySubscriptionManagement(page,fixture,data){
   await page.locator('#delete-sub-form [type=submit]').click();
   await card(linked.id).waitFor({state:'detached'});
   for(const id of [missing.id,await named.getAttribute('data-sub-id')])
-    await page.evaluate(id=>fetch('/api/subscriptions/'+id,{method:'DELETE',headers:{'X-Aria2Fast':'1'}}),id);
+    await page.evaluate(id=>fetch('/api/subscriptions/'+id,{method:'DELETE',headers:{'X-Aelora':'1'}}),id);
 
   // Settings: the Mikan site list with its status, and a save bar that stays in view and marks unsaved changes.
   await page.locator('nav a[data-page=settings]').click();

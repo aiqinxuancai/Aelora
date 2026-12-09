@@ -23,7 +23,7 @@ from urllib import request, error, parse
 
 ROOT = Path(__file__).resolve().parents[1]
 PASSWORD = 'integration-password-2026'
-PAYLOAD = 'Aria2Fast 下载验证\n'.encode() * 4096
+PAYLOAD = 'Aelora 下载验证\n'.encode() * 4096
 TASKS = {}
 OTHER_NODE_TASKS = {}
 COUNTER = 0
@@ -391,7 +391,7 @@ class Fixtures(BaseHTTPRequestHandler):
 def release_fixture(base):
     """A GitHub "latest release" response; assets use the real package names."""
     assets = [{'name': name, 'browser_download_url': f'{base}/github/download/{name}', 'size': 1, 'digest': 'sha256:' + '0' * 64}
-              for name in ('Aria2Fast.Web-win-x64.zip', 'Aria2Fast.Web-osx-arm64.dmg', 'Aria2Fast.Web-osx-x64.dmg')]
+              for name in ('Aelora-win-x64.zip', 'Aelora-osx-arm64.dmg', 'Aelora-osx-x64.dmg')]
     return {'tag_name': 'v1.0.0', 'html_url': f'{base}/github/releases/tag/v1.0.0', 'published_at': '2026-12-01T00:00:00Z',
             'body': '- 修复若干问题', 'draft': False, 'prerelease': False, 'assets': assets}
 
@@ -406,7 +406,7 @@ def start_app(real=False, password=None):
     server = ThreadingHTTPServer(('127.0.0.1', 0), Fixtures)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     fixture = f'http://127.0.0.1:{server.server_port}'
-    temporary = tempfile.TemporaryDirectory(prefix='aria2fast-integration-')
+    temporary = tempfile.TemporaryDirectory(prefix='aelora-integration-')
     # Windows TEMP can use an 8.3 alias, which .NET expands in paths returned by the app.
     data = Path(temporary.name).resolve(strict=True)
     # Never collide with a user's existing aria2 RPC server on port 6800.
@@ -415,24 +415,24 @@ def start_app(real=False, password=None):
     logs = open(data / 'app.log', 'w', encoding='utf-8')
     port = free_port()
     base = f'http://127.0.0.1:{port}'
-    env = {**os.environ, 'ARIA2FAST_DESKTOP': 'false', 'ARIA2FAST_DATA_DIR': str(data), 'ARIA2FAST_DOWNLOAD_DIR': str(data / 'downloads'), 'ARIA2FAST_LOCAL_ENABLED': str(real).lower(), 'ASPNETCORE_URLS': base, 'ASPNETCORE_ENVIRONMENT': 'Production',
+    env = {**os.environ, 'AELORA_DESKTOP': 'false', 'AELORA_DATA_DIR': str(data), 'AELORA_DOWNLOAD_DIR': str(data / 'downloads'), 'AELORA_LOCAL_ENABLED': str(real).lower(), 'ASPNETCORE_URLS': base, 'ASPNETCORE_ENVIRONMENT': 'Production',
            # Release checks reach the fixture instead of GitHub.
-           'ARIA2FAST_UPDATE_URL': fixture + '/github/releases/latest'}
+           'AELORA_UPDATE_URL': fixture + '/github/releases/latest'}
     if password is None:
-        env.pop('ARIA2FAST_PASSWORD', None)
+        env.pop('AELORA_PASSWORD', None)
     else:
-        env['ARIA2FAST_PASSWORD'] = password
+        env['AELORA_PASSWORD'] = password
     published = os.environ.get('TEST_PUBLISH_DIR')
     if published:
-        executable = Path(published).resolve() / ('Aria2Fast.Web.exe' if os.name == 'nt' else 'Aria2Fast.Web')
+        executable = Path(published).resolve() / ('Aelora.exe' if os.name == 'nt' else 'Aelora')
         command = [str(executable)]
         cwd = data  # Verify assets resolve even outside the publish directory.
     else:
-        dll = ROOT / 'src/Aria2Fast.Web/bin/Release/net10.0/Aria2Fast.Web.dll'
+        dll = ROOT / 'src/Aelora/bin/Release/net10.0/Aelora.dll'
         if not dll.exists():
-            dll = ROOT / 'src/Aria2Fast.Web/bin/Debug/net10.0/Aria2Fast.Web.dll'
+            dll = ROOT / 'src/Aelora/bin/Debug/net10.0/Aelora.dll'
         command = ['dotnet', str(dll)]
-        cwd = ROOT / 'src/Aria2Fast.Web'
+        cwd = ROOT / 'src/Aelora'
     proc = subprocess.Popen(command, cwd=cwd, env=env, stdout=logs, stderr=subprocess.STDOUT)
     cleaned = False
 
@@ -476,7 +476,7 @@ def start_app(real=False, password=None):
     def api(path, method='GET', body=None, expected=200, csrf=True, raw=False, headers=None):
         headers = {'Content-Type': 'application/json', **(headers or {})}
         if csrf:
-            headers['X-Aria2Fast'] = '1'
+            headers['X-Aelora'] = '1'
         payload = None if body is None else json.dumps(body).encode()
         req = request.Request(base + '/api' + path, data=payload, headers=headers, method=method)
         try:
@@ -494,6 +494,8 @@ def start_app(real=False, password=None):
     if password is None:
         assert api('/auth') == {'authenticated': True, 'passwordRequired': False}
         api('/nodes/local/select', 'POST', expected=403, csrf=False)
+        api('/auth/logout', 'POST', expected=403, csrf=False)
+        api('/auth/logout', 'POST', expected=200, csrf=False, headers={'X-Aria2Fast': '1'})
         config = api('/state')
         assert config['auth'] == {'passwordRequired': False, 'managedByEnv': False}, config['auth']
     else:
@@ -1001,7 +1003,7 @@ def check_library(api, fixture, data, base):
     assert loose['status'] == 'Matched' and loose['matchedBy'] == 'Search' and loose['bgmId'] == 9002, loose
     assert loose['poster'] == '', loose  # SVG artwork is refused
     api('/library/' + loose['id'] + '/poster', expected=404)
-    assert BGM_AGENTS and all('Aria2Fast.Web' in agent for agent in BGM_AGENTS), BGM_AGENTS
+    assert BGM_AGENTS and all('Aelora' in agent for agent in BGM_AGENTS), BGM_AGENTS
 
     manual = api('/library/' + loose['id'] + '/match', 'POST', {'bgmId': 9001})
     assert manual['series']['manualMatch'] and manual['series']['bgmId'] == 9001 and manual['series']['status'] == 'Matched', manual
@@ -1055,7 +1057,7 @@ def check_categories(api, fixture, data):
     # NFO for Jellyfin / Emby / Kodi, written when the first-phase work matched (subject 9001 with episode titles and a PNG poster).
     show = downloads / '测试番剧'
     nfo = text(show / 'tvshow.nfo', 'tvshow.nfo')
-    assert 'Written by Aria2Fast.Web' in nfo and '<title>测试番剧中文名</title>' in nfo and '<uniqueid type="bangumi" default="true">9001</uniqueid>' in nfo and '<plot>测试简介</plot>' in nfo, nfo
+    assert 'Written by Aelora' in nfo and '<title>测试番剧中文名</title>' in nfo and '<uniqueid type="bangumi" default="true">9001</uniqueid>' in nfo and '<plot>测试简介</plot>' in nfo, nfo
     assert (show / 'poster.png').read_bytes().startswith(b'\x89PNG') and (show / 'season01-poster.png').exists(), sorted(p.name for p in show.iterdir())
     assert '<seasonnumber>1</seasonnumber>' in text(show / 'Season 1' / 'season.nfo', 'season.nfo')
     episode = text(show / 'Season 1' / '[Fixture] 测试番剧 - 01 [1080p].nfo', 'episode NFO')
@@ -1149,7 +1151,7 @@ def check_transcoding(api, data):
         print('SKIP media transcoding: ffmpeg / ffprobe not found (set TEST_FFMPEG to their folder)')
         return
     ffmpeg, ffprobe = found
-    decode_options = {'ffmpegPath': str(Path(ffmpeg).parent), 'vaapiDevice': '/dev/aria2fast-missing-vaapi-device'}
+    decode_options = {'ffmpegPath': str(Path(ffmpeg).parent), 'vaapiDevice': '/dev/aelora-missing-vaapi-device'}
     methods = {'win32': {'d3d11va', 'cuda'}, 'linux': {'vaapi', 'cuda'}, 'darwin': {'videotoolbox'}}[sys.platform]
     advertised = subprocess.run([ffmpeg, '-hide_banner', '-hwaccels'], check=True, capture_output=True, text=True, timeout=10)
     methods.intersection_update(advertised.stdout.split())
@@ -1256,12 +1258,13 @@ def check_play_link(api, fixture):
         time.sleep(.2)
     received = dict(NOTIFICATIONS)
     expected = 'https://media.example/#play/' + hashlib.sha256(filename.encode()).hexdigest()[:16]
+    size_kb = f'{len(PAYLOAD) // 1024} KB'
     assert received['bark'] == {
-        'device_key': 'bark-key', 'title': filename, 'body': '下载完成 · 92 KB\n点击通知播放',
-        'group': 'Aria2Fast', 'url': expected,
+        'device_key': 'bark-key', 'title': filename, 'body': f'下载完成 · {size_kb}\n点击通知播放',
+        'group': 'Aelora', 'url': expected,
     }, received
     assert received['pushdeer'] == {
-        'pushkey': ['deer-key'], 'text': [filename + ' · 下载完成'], 'desp': ['92 KB\n\n播放：' + expected], 'type': ['text'],
+        'pushkey': ['deer-key'], 'text': [filename + ' · 下载完成'], 'desp': [size_kb + '\n\n播放：' + expected], 'type': ['text'],
     }, received
     api('/settings', 'PUT', config)
     print('PASS completion notification links to the player (real aria2)')

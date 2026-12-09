@@ -10,23 +10,23 @@
 
 ## 目标与背景
 
-本规划旨在系统调研 **Aria2Fast.Web** 除 **Mikan（蜜柑计划）** 外可接入的常见动漫下载源，并结合项目现有架构（ASP.NET Core 10 + 原生 JS 前端 + Aria2 JSON-RPC）制定一套可扩展、低维护成本、完全向后兼容的多源接入实施方案。
+本规划旨在系统调研 **Aelora** 除 **Mikan（蜜柑计划）** 外可接入的常见动漫下载源，并结合项目现有架构（ASP.NET Core 10 + 原生 JS 前端 + Aria2 JSON-RPC）制定一套可扩展、低维护成本、完全向后兼容的多源接入实施方案。
 
 ### 现有代码架构诊断（为什么目前难以直接接入其他源）
 
 通过审查项目核心链路，系统目前存在以下 4 个关键耦合点：
 
 1. **「探索番剧」页强绑定 Mikan HTML 结构**
-   - [AnimeEndpoints.cs](../src/Aria2Fast.Web/Endpoints/AnimeEndpoints.cs) 直接注入 [MikanService.cs](../src/Aria2Fast.Web/Services/MikanService.cs)，未抽象数据源接口。
-   - 番剧 ID 校验在 `MikanService` 与 `AnimeEndpoints` 中均写死为纯数字 `^\d{1,12}$`，且 [AiService.cs](../src/Aria2Fast.Web/Services/AiService.cs) 直接以 `id` 作为 `state.Reviews` 持久化缓存键。
-   - [anime.js](../src/Aria2Fast.Web/wwwroot/js/anime.js) 仅支持「按季度加载日历 + 前端过滤当前季度标题」，缺乏**服务端全网搜源**与**番剧详情页跨源补源**入口。
+   - [AnimeEndpoints.cs](../src/Aelora/Endpoints/AnimeEndpoints.cs) 直接注入 [MikanService.cs](../src/Aelora/Services/MikanService.cs)，未抽象数据源接口。
+   - 番剧 ID 校验在 `MikanService` 与 `AnimeEndpoints` 中均写死为纯数字 `^\d{1,12}$`，且 [AiService.cs](../src/Aelora/Services/AiService.cs) 直接以 `id` 作为 `state.Reviews` 持久化缓存键。
+   - [anime.js](../src/Aelora/wwwroot/js/anime.js) 仅支持「按季度加载日历 + 前端过滤当前季度标题」，缺乏**服务端全网搜源**与**番剧详情页跨源补源**入口。
 2. **`FeedService` 仅实现基础 RSS/Atom，缺少主流动漫 BT 站的 XML 扩展字段支持**
-   - [FeedService.cs](../src/Aria2Fast.Web/Services/FeedService.cs) 仅解析标准 `enclosure/@url`、`link` 与 `enclosure/@length`。
-   - **Nyaa.si** 不输出 `<enclosure>`，将文件大小放在 `<nyaa:size>1.4 GiB</nyaa:size>`（非纯数字字节），而前端 [core.js](../src/Aria2Fast.Web/wwwroot/js/core.js#L4) 的 `bytes()` 对非数字字符串会回退显示为 `0 B`；同时其 `<nyaa:infoHash>`、`<nyaa:seeders>` 等高价值元数据未被提取。
+   - [FeedService.cs](../src/Aelora/Services/FeedService.cs) 仅解析标准 `enclosure/@url`、`link` 与 `enclosure/@length`。
+   - **Nyaa.si** 不输出 `<enclosure>`，将文件大小放在 `<nyaa:size>1.4 GiB</nyaa:size>`（非纯数字字节），而前端 [core.js](../src/Aelora/wwwroot/js/core.js#L4) 的 `bytes()` 对非数字字符串会回退显示为 `0 B`；同时其 `<nyaa:infoHash>`、`<nyaa:seeders>` 等高价值元数据未被提取。
    - **Torznab（Prowlarr / Jackett）** 使用 `<torznab:attr name="magneturl|size|seeders|infohash" .../>`。
    - **Kisssub / Comicat** 在部分 RSS 输出中缺少 `<enclosure>`，仅返回详情页 `show-{40位Hash}.html`。
 3. **`.torrent` 服务端代理预取目前仅对 Mikan 域名生效**
-   - [AriaRpc.cs](../src/Aria2Fast.Web/Services/AriaRpc.cs#L85-L97) 仅当 [MikanTorrentDownload.cs](../src/Aria2Fast.Web/Services/MikanTorrentDownload.cs#L8-L12) 命中 Mikan 域名时，才由 Web 服务端走 `ProxyUrl` 预下载种子、做 Bencode 校验并通过 `aria2.addTorrent` 提交。
+   - [AriaRpc.cs](../src/Aelora/Services/AriaRpc.cs#L85-L97) 仅当 [MikanTorrentDownload.cs](../src/Aelora/Services/MikanTorrentDownload.cs#L8-L12) 命中 Mikan 域名时，才由 Web 服务端走 `ProxyUrl` 预下载种子、做 Bencode 校验并通过 `aria2.addTorrent` 提交。
    - 其他站点（如 **ACG.RIP、Nyaa.si、Bangumi.moe、ACGNX、Torznab**）的 `.torrent` URL 会直接交给 `aria2.addUri`，导致 Aria2 节点在无代理或遇站点拦截/302 跳转磁力链时频繁下载失败或把 HTML 错误页当作种子。
 4. **「日历型源」与「搜索型源」产品形态差异**
    - 除 Mikan 和 Bangumi.moe 外，绝大多数动漫 BT 站（ACG.RIP、DMHY、Nyaa、ACGNX、Prowlarr/Jackett）均为**无新番日历的搜索/列表型站点**，需要通过「日历元数据发现 + 多源搜索/转 RSS 订阅」的双模式架构才能获得一致的追番体验。
@@ -77,7 +77,7 @@
    - **选项 A（推荐）**：在现有「探索番剧」页面顶部增加双模式切换——「**番剧日历**」与「**资源搜索**」（支持单源/多源聚合搜索、一键下载、一键转为 RSS 订阅），同时在**番剧详情弹窗**内新增「**在其他源中搜索**」快捷入口，自动用当前作品名去已启用源中找资源。
    - **选项 B**：在主导航栏新增独立的「搜源」一级页面，保持「探索番剧」专注日历浏览。
 3. **通用 `.torrent` 服务端代理预取策略**
-   - 建议将 [MikanTorrentDownload.cs](../src/Aria2Fast.Web/Services/MikanTorrentDownload.cs) 泛化为通用 `.torrent` 代理预取服务：对来自内置动漫源或 Torznab 的 `.torrent` 链接（以及可选开关控制是否对所有 HTTP `.torrent` 链接生效），统一由 Web 服务端走 `ProxyUrl` 拉取、自动处理 **302 重定向到 `magnet:`**、校验 Bencode 合法性，再通过 `aria2.addTorrent` 提交给下载节点。
+   - 建议将 [MikanTorrentDownload.cs](../src/Aelora/Services/MikanTorrentDownload.cs) 泛化为通用 `.torrent` 代理预取服务：对来自内置动漫源或 Torznab 的 `.torrent` 链接（以及可选开关控制是否对所有 HTTP `.torrent` 链接生效），统一由 Web 服务端走 `ProxyUrl` 拉取、自动处理 **302 重定向到 `magnet:`**、校验 Bencode 合法性，再通过 `aria2.addTorrent` 提交给下载节点。
 4. **反爬与镜像边界**
    - 支持为每个源配置**自定义源站/镜像地址**并复用全局 `ProxyUrl`，**不内置**绕过 Cloudflare 验证码/Turnstile 的机制；若某站点触发人机验证，推荐用户填入镜像站或通过自建 Prowlarr/Jackett（Torznab）接入。
 
@@ -122,7 +122,7 @@ flowchart TD
 
 此层改动对**所有**新旧订阅源均立即生效，即使仅在「我的订阅」手动粘贴任意动漫站 RSS 链接也会直接受益。
 
-#### `[MODIFY]` [Subscription.cs](../src/Aria2Fast.Web/Models/Subscription.cs)
+#### `[MODIFY]` [Subscription.cs](../src/Aelora/Models/Subscription.cs)
 - 扩展 `FeedItem` 以承载更多 BT 元数据，同时保持原有字段与 JSON 序列化完全兼容（新字段均带默认值）：
 
 ```csharp
@@ -141,7 +141,7 @@ public sealed record FeedItem(
 
 - `AnimeCard`、`AnimeDetail` 增加可选 `string Source = "mikan"` 字段，保持旧前端/测试脚本兼容。
 
-#### `[MODIFY]` [FeedService.cs](../src/Aria2Fast.Web/Services/FeedService.cs)
+#### `[MODIFY]` [FeedService.cs](../src/Aelora/Services/FeedService.cs)
 增强 `FeedService.Parse(string xml, string baseUrl)`，支持以下站点扩展规范：
 1. **Nyaa 命名空间 (`nyaa:*`)**：
    - 解析 `<nyaa:infoHash>`、`<nyaa:seeders>`、`<nyaa:leechers>`、`<nyaa:category>`。
@@ -154,18 +154,18 @@ public sealed record FeedItem(
    - 优先级：`enclosure[@url]`（`.torrent` 或 `magnet:`） > `torznab:attr[@name="magneturl"]` > 直接指向 `.torrent`/`magnet:` 的 `<link>` > 由 `nyaa:infoHash` / `torznab:attr[@name="infohash"]` 合成的 `magnet:` > `Kisssub/Comicat` hash 合成的 `magnet:` > 普通 `<link>`。
    - 同时保留原始网页详情页链接到 `PageUrl`（便于搜索结果点击跳转源站查看）。
 
-#### `[NEW]` `src/Aria2Fast.Web/Services/TorrentDownloadService.cs`（兼容 [MikanTorrentDownload.cs](../src/Aria2Fast.Web/Services/MikanTorrentDownload.cs)）
+#### `[NEW]` `src/Aelora/Services/TorrentDownloadService.cs`（兼容 [MikanTorrentDownload.cs](../src/Aelora/Services/MikanTorrentDownload.cs)）
 - 保留现有 Mikan 主/备站点故障转移（`MikanBaseUrl` -> `MikanFallbackUrl`）与 16 MB 限制 + 严格 Bencode 校验，确保 [mikan_fallback.py](../tests/mikan_fallback.py) 100% 行为一致。
 - 扩展服务端代理预取能力：
   - 新增 `ProxyTorrentDownloads` 配置开关（默认开启，仅匹配 `.torrent` 或已配置 Torznab 端点下载路径，不影响普通 HTTP 文件下载）。
   - **支持 302 跳转 `magnet:`**：关闭 `AllowAutoRedirect` 手动跟踪最多 5 跳；若遇到 `Location: magnet:?xt=...`（Prowlarr / Jackett / 部分站点常见行为），直接返回磁力链交给 `aria2.addUri`；若最终响应为二进制种子，则执行 Bencode 校验后返回字节流交给 `aria2.addTorrent`。
-- 更新 [AriaRpc.cs](../src/Aria2Fast.Web/Services/AriaRpc.cs#L85-L97) 调用 `TorrentDownloadService`。
+- 更新 [AriaRpc.cs](../src/Aelora/Services/AriaRpc.cs#L85-L97) 调用 `TorrentDownloadService`。
 
 ---
 
 ### 模块 2：配置模型与数据源注册
 
-#### `[MODIFY]` [AppState.cs](../src/Aria2Fast.Web/Models/AppState.cs)
+#### `[MODIFY]` [AppState.cs](../src/Aelora/Models/AppState.cs)
 在 `WebSettings` 中新增非破坏性配置字段（所有新字段提供默认值，旧版 `state.json` 无需迁移脚本）：
 
 ```csharp
@@ -203,7 +203,7 @@ public sealed class TorznabEndpoint
 }
 ```
 
-#### `[MODIFY]` [ConfigurationEndpoints.cs](../src/Aria2Fast.Web/Endpoints/ConfigurationEndpoints.cs)
+#### `[MODIFY]` [ConfigurationEndpoints.cs](../src/Aelora/Endpoints/ConfigurationEndpoints.cs)
 - 在 `PUT /api/settings` 中校验各启用源的 `BaseUrl` 及 `Torznab` 端点 URL（复用 `Validation.HttpUrl`）。
 - 新增 `POST /api/anime/torznab/test`：发送 `?t=caps&apikey=...` 验证 Prowlarr/Jackett 连通性与返回能力（类似现有 `/api/ai/test-profile`）。
 
@@ -211,7 +211,7 @@ public sealed class TorznabEndpoint
 
 ### 模块 3：可插拔多源检索与日历抽象
 
-#### `[NEW]` `src/Aria2Fast.Web/Services/Sources/IAnimeSearchSource.cs`
+#### `[NEW]` `src/Aelora/Services/Sources/IAnimeSearchSource.cs`
 定义统一的搜索型下载源抽象：
 
 ```csharp
@@ -232,9 +232,9 @@ public sealed record AnimeSearchResponse(
     string? Error = null);
 ```
 
-每次搜索均同步返回 `SubscribeRssUrl`（如 ACG.RIP 生成 `https://acg.rip/.xml?term=xxx`，Nyaa 生成 `https://nyaa.si/?page=rss&q=xxx&c=1_2`）。用户点击「一键订阅此搜索」即可无缝复用现有 [SubscriptionService.cs](../src/Aria2Fast.Web/Services/SubscriptionService.cs) 的全部能力（过滤正则、排除关键词、季度目录、AI 分目录、OSS 同步、历史去重）。
+每次搜索均同步返回 `SubscribeRssUrl`（如 ACG.RIP 生成 `https://acg.rip/.xml?term=xxx`，Nyaa 生成 `https://nyaa.si/?page=rss&q=xxx&c=1_2`）。用户点击「一键订阅此搜索」即可无缝复用现有 [SubscriptionService.cs](../src/Aelora/Services/SubscriptionService.cs) 的全部能力（过滤正则、排除关键词、季度目录、AI 分目录、OSS 同步、历史去重）。
 
-#### `[NEW]` 具体搜索源实现（`src/Aria2Fast.Web/Services/Sources/`）
+#### `[NEW]` 具体搜索源实现（`src/Aelora/Services/Sources/`）
 - **`AcgRipSearchSource.cs`**：拼接 `{BaseUrl}/1.xml?term={keyword}`（或全分类 `/.xml?term={keyword}`），经 `FeedService.Fetch` 解析。
 - **`NyaaSearchSource.cs`**：拼接 `{BaseUrl}/?page=rss&q={keyword}&c={category}&f={filter}`（默认 `c=1_0` 全动漫，可选 `1_2` 英字、`1_3` 非英字/中字、`1_4` 生肉；`f=0` 全部 / `2` 仅可信），复用 `FeedService` 解析 `nyaa:*` 字段。
 - **`DmhySearchSource.cs`**：拼接 `{BaseUrl}/topics/rss/rss.xml?keyword={keyword}&sort_id=2`（支持全部分类），复用 `FeedService` 提取磁力链。
@@ -244,7 +244,7 @@ public sealed record AnimeSearchResponse(
 
 #### `[NEW]` 日历源抽象（Phase 3，按需启用）
 - **`IAnimeCatalogSource.cs`**：抽象 `List(year, season, refresh)`、`Detail(id, generateAi)`、`Badges(id)`。
-- **`MikanCatalogSource.cs`**：包装现有 [MikanService.cs](../src/Aria2Fast.Web/Services/MikanService.cs)，Mikan ID 继续沿用纯数字（如 `"3456"`），100% 兼容历史 `state.Reviews` 缓存与现有 API 测试。
+- **`MikanCatalogSource.cs`**：包装现有 [MikanService.cs](../src/Aelora/Services/MikanService.cs)，Mikan ID 继续沿用纯数字（如 `"3456"`），100% 兼容历史 `state.Reviews` 缓存与现有 API 测试。
 - **`BangumiMoeCatalogSource.cs`**：
   - `List` 调用 `{BaseUrl}/api/bangumi/current` 获取当季新番日历、封面与 `tag_id`，按 `showOn` 映射为星期一～星期日。
   - `Detail` 根据 `tag_id` 拉取关联发布组列表，拼装 `/rss/tags/{bangumiTagId}+{teamTagId}` 作为 `AnimeGroup.Url`，直接对接现有「查看更新 / 订阅」交互。
@@ -258,21 +258,21 @@ public sealed record AnimeSearchResponse(
 
 ### 模块 4：后端 API 与服务注册
 
-#### `[MODIFY]` [AnimeEndpoints.cs](../src/Aria2Fast.Web/Endpoints/AnimeEndpoints.cs)
+#### `[MODIFY]` [AnimeEndpoints.cs](../src/Aelora/Endpoints/AnimeEndpoints.cs)
 - 新增 `GET /api/anime/sources`：返回已配置的日历源与搜索源列表（不含 `Torznab.ApiKey` 等敏感密钥）。
 - 新增 `GET /api/anime/search?source=all&q=...&category=...&filter=...`：调用 `AnimeSearchService`。
 - 兼容扩展现有路由：
   - `GET /api/anime?source=mikan&year=...&season=...&refresh=...`
   - `GET /api/anime/{id}` 与 `POST /api/anime/{id}/review`：将 ID 校验放宽为 `^(\d{1,12}|[a-z0-9_-]{2,16}:[a-zA-Z0-9_-]{1,64})$`，按前缀路由至对应 `IAnimeCatalogSource`（无前缀默认 Mikan）。
 
-#### `[MODIFY]` [Program.cs](../src/Aria2Fast.Web/Program.cs)
+#### `[MODIFY]` [Program.cs](../src/Aelora/Program.cs)
 - 注册 `TorrentDownloadService`、各 `IAnimeSearchSource`、`AnimeSearchService` 及 `IAnimeCatalogSource` 实现。
 
 ---
 
 ### 模块 5：前端交互与设置中心
 
-#### `[MODIFY]` [anime.js](../src/Aria2Fast.Web/wwwroot/js/anime.js)
+#### `[MODIFY]` [anime.js](../src/Aelora/wwwroot/js/anime.js)
 1. **顶部模式切换**：在「探索番剧」页支持切换「番剧日历」与「资源搜索」（支持单源或全部已启用源、Nyaa 分类/可信筛选、关键词搜索）。
 2. **搜索结果列表**：
    - 显示来源徽章（如 `ACG.RIP`、`Nyaa`、`DMHY`、`Prowlarr`）、资源标题、大小、做种/下载数（如有）、发布时间。
@@ -282,15 +282,15 @@ public sealed record AnimeSearchResponse(
    - 在现有「选择字幕组」区域下方增加「在其他下载源中搜索」快捷按钮，一键带入当前番剧标题发起跨源检索。
 4. **日历源切换**（Phase 3）：当启用 Bangumi.moe 或 Bangumi.tv 时，在日历工具栏显示源站下拉框，并动态更新「前往源站 ↗」文案与提示信息。
 
-#### `[MODIFY]` [settings.js](../src/Aria2Fast.Web/wwwroot/js/settings.js)
+#### `[MODIFY]` [settings.js](../src/Aelora/wwwroot/js/settings.js)
 - 在「下载设置 → 订阅与网络」中新增：
   - 勾选框：「由服务端经代理预取 `.torrent` 种子文件」
   - 「**动漫搜索源配置**」子面板：支持启用/停用 ACG.RIP、Nyaa、DMHY、ACGNX（及 Phase 3 的 Bangumi.moe / Bangumi.tv）并自定义各自源站/镜像地址。
   - 「**Torznab 聚合索引器（Prowlarr / Jackett）**」管理卡片（Phase 2）：支持添加、编辑、删除及「测试连接」按钮（沿用现有 AI 配置卡片风格，移动端同步自适应）。
 
-#### `[MODIFY]` [core.js](../src/Aria2Fast.Web/wwwroot/js/core.js) & [subscriptions.js](../src/Aria2Fast.Web/wwwroot/js/subscriptions.js)
-- [core.js](../src/Aria2Fast.Web/wwwroot/js/core.js#L4)：`bytes()` 当传入空值或不可解析字符串时友好显示 `—`（而非 `0 B`）。
-- [subscriptions.js](../src/Aria2Fast.Web/wwwroot/js/subscriptions.js)：订阅卡片展示源站 URL 时，自动对包含 `apikey=` 查询参数的 Torznab URL 做脱敏展示（如 `apikey=***`）。
+#### `[MODIFY]` [core.js](../src/Aelora/wwwroot/js/core.js) & [subscriptions.js](../src/Aelora/wwwroot/js/subscriptions.js)
+- [core.js](../src/Aelora/wwwroot/js/core.js#L4)：`bytes()` 当传入空值或不可解析字符串时友好显示 `—`（而非 `0 B`）。
+- [subscriptions.js](../src/Aelora/wwwroot/js/subscriptions.js)：订阅卡片展示源站 URL 时，自动对包含 `apikey=` 查询参数的 Torznab URL 做脱敏展示（如 `apikey=***`）。
 
 ---
 
@@ -301,7 +301,7 @@ public sealed record AnimeSearchResponse(
 1. **编译与核心单元测试**：
    ```powershell
    dotnet build -c Release
-   dotnet run --project tests/Aria2Fast.Web.Tests -c Release --no-build
+   dotnet run --project tests/Aelora.Tests -c Release --no-build
    ```
    覆盖：
    - `FeedService.Parse` 解析 Nyaa（`nyaa:size` 换算、`nyaa:infoHash` 合成磁链、`nyaa:seeders`）、DMHY（`enclosure` 磁链）、ACG.RIP（`enclosure` `.torrent`）、Torznab（`torznab:attr`）、Kisssub/Comicat（`show-{40hex}.html` 兜底）及 XXE 防护；

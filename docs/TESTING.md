@@ -196,9 +196,9 @@
 
 ## 复现（PowerShell，项目根目录）
 
-    dotnet build -c Release
-    dotnet run --project tests/Aria2Fast.Web.Tests -c Release --no-build
-    dotnet publish src/Aria2Fast.Web -c Release -r win-x64 --self-contained true -o artifacts/win-x64-check
+    dotnet build Aelora.sln -c Release
+    dotnet run --project tests/Aelora.Tests -c Release --no-build
+    dotnet publish src/Aelora -c Release -r win-x64 --self-contained true -o artifacts/win-x64-check
     ./scripts/install-aria2.ps1 -Destination artifacts/win-x64-check/aria2
     $env:TEST_PUBLISH_DIR=(Resolve-Path artifacts/win-x64-check).Path
     $env:PYTHONUTF8='1'

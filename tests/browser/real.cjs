@@ -49,7 +49,7 @@ const root = path.resolve(__dirname, '../..');
     assert.equal(download.suggestedFilename(), 'file-mobile-real.bin');
     assert.equal(await download.failure(), null);
     const file = fs.readFileSync(await download.path());
-    const expected = Buffer.from('Aria2Fast 下载验证\n'.repeat(4096));
+    const expected = Buffer.from('Aelora 下载验证\n'.repeat(4096));
     const digest = value => createHash('sha256').update(value).digest('hex');
     assert.equal(digest(file), digest(expected));
     await page.locator('#modal-close').click();

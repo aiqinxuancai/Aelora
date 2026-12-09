@@ -2,24 +2,35 @@
 
 本文是 [README](../README.md) 快速开始的补充，介绍 Docker、桌面发行包的完整配置，以及下载调优和网络相关设置。
 
+从 Aria2Fast Web 升级时，现有 `ARIA2FAST_*` 环境变量仍可使用。macOS 应用会在新的 `~/Library/Application Support/Aelora` 不存在时自动检测旧目录 `~/Library/Application Support/Aria2Fast.Web`。Docker 镜像已迁移到 `ghcr.io/aiqinxuancai/aelora`。
+
 ## Docker
 
 默认 `compose.yaml` 只拉取 GHCR 镜像，不需要源码或 Dockerfile，可直接用于 Unraid Compose Manager 等管理器。
 
-1. 复制 `.env.example` 为 `.env`（可选；默认无需密码，如需启用登录密码，可填写至少 12 个字符的 `ARIA2FAST_PASSWORD`，或在启动后到设置中心设置）。
+1. 复制 `.env.example` 为 `.env`（可选；默认无需密码，如需启用登录密码，可填写至少 12 个字符的 `AELORA_PASSWORD`，或在启动后到设置中心设置）。
 2. 执行 `docker compose pull`，然后 `docker compose up -d`。
+
+### 从 Aria2Fast Web 升级
+
+1. 在旧 Compose 文件所在目录运行 `docker compose down`，不要加 `-v`；沿用相同的 `-p` 参数或 `COMPOSE_PROJECT_NAME`，以保留 `app-data` 和 `downloads` 命名卷的实际名称。
+2. 更新 `compose.yaml`，将服务名改为 `aelora`，镜像设为 `ghcr.io/aiqinxuancai/aelora:latest`，并保留原有两个卷及其 `/data`、`/downloads` 挂载。
+3. 保留现有 `ARIA2FAST_PASSWORD`、`ARIA2FAST_DATA_DIR` 和 `ARIA2FAST_DOWNLOAD_DIR` 值即可，Compose 会将它们传给容器；相应的 `AELORA_*` 值非空时优先使用。若旧 `.env` 设置了 `ARIA2FAST_PORT`、`ARIA2FAST_IMAGE` 或 `ARIA2FAST_WITH_FFMPEG`，请分别改名为 `AELORA_PORT`、`AELORA_IMAGE` 或 `AELORA_WITH_FFMPEG`。
+4. 执行 `docker compose pull`，然后 `docker compose up -d --remove-orphans`。
+
+不要运行 `docker compose down -v`，它会删除保存配置和下载的卷。若自行管理容器，先备份 `/data` 与 `/downloads`，再切换镜像地址。
 
 镜像内置 aria2，以非 root 用户运行，对外公开 Web `8080`、BT TCP `16888` 和 DHT UDP `16888` 端口；Aria2 RPC 只在容器内部监听。
 
-**指定镜像版本**：将 `.env` 中的 `ARIA2FAST_IMAGE` 设置为 `ghcr.io/<用户名>/<仓库名>:v1.0.0`（仓库名必须小写），再执行 `docker compose pull` 和 `docker compose up -d --no-build`。
+**指定镜像版本**：将 `.env` 中的 `AELORA_IMAGE` 设置为 `ghcr.io/aiqinxuancai/aelora:v1.0.0`，再执行 `docker compose pull` 和 `docker compose up -d --no-build`。
 
-**带 ffmpeg 的镜像**：媒体库要转码播放浏览器不支持的视频时，把 `ARIA2FAST_IMAGE` 设置为 `ghcr.io/<用户名>/<仓库名>:latest-ffmpeg`（或 `v1.0.0-ffmpeg`）。它另外包含 ffmpeg 和 VAAPI 驱动；用显卡转码需要把 `/dev/dri` 或 NVIDIA GPU 开放给容器，仓库提供了 `compose.vaapi.yaml` 和 `compose.nvidia.yaml`，用法见 [媒体库 · Docker 与显卡](MEDIA-LIBRARY.md#docker-与显卡)。
+**带 ffmpeg 的镜像**：媒体库要转码播放浏览器不支持的视频时，把 `AELORA_IMAGE` 设置为 `ghcr.io/aiqinxuancai/aelora:latest-ffmpeg`（或 `ghcr.io/aiqinxuancai/aelora:v1.0.0-ffmpeg`）。它另外包含 ffmpeg 和 VAAPI 驱动；用显卡转码需要把 `/dev/dri` 或 NVIDIA GPU 开放给容器，仓库提供了 `compose.vaapi.yaml` 和 `compose.nvidia.yaml`，用法见 [媒体库 · Docker 与显卡](MEDIA-LIBRARY.md#docker-与显卡)。
 
 **从源码构建**：在含 Dockerfile 的完整项目根目录执行：
 
     docker compose -f compose.yaml -f compose.build.yaml up -d --build
 
-构建带 ffmpeg 的镜像时，在命令前加上 `ARIA2FAST_WITH_FFMPEG=true`。本地构建配置单独放在 `compose.build.yaml`，使用镜像部署时不要启用这个覆盖文件。旧版配置请移除 `build: .`；如果还有 `pull_policy: build` 也应移除，否则管理器可能跳过拉取，尝试本地构建。
+构建带 ffmpeg 的镜像时，在命令前加上 `AELORA_WITH_FFMPEG=true`。本地构建配置单独放在 `compose.build.yaml`，使用镜像部署时不要启用这个覆盖文件。旧版配置请移除 `build: .`；如果还有 `pull_policy: build` 也应移除，否则管理器可能跳过拉取，尝试本地构建。
 
 ### 数据与下载目录
 
@@ -35,29 +46,36 @@
 
 | 环境变量 | 用途 |
 | --- | --- |
-| `ARIA2FAST_PASSWORD` | 可选，至少 12 个字符的管理员密码，每次启动时应用；留空则默认无需密码（可在设置中心设置）；设置后密码由环境变量管理 |
-| `ARIA2FAST_DATA_DIR` | 配置、订阅历史、Aria2 会话和 Cookie 密钥目录 |
-| `ARIA2FAST_DOWNLOAD_DIR` | 首次运行时的默认本地下载目录 |
-| `ARIA2FAST_LOCAL_ENABLED` | `true` / `false`，启动时覆盖本地引擎开关 |
-| `ARIA2FAST_DESKTOP` | `false` 关闭桌面集成（自动打开浏览器、自启等） |
+| `AELORA_PASSWORD` | 可选，至少 12 个字符的管理员密码，每次启动时应用；留空则默认无需密码（可在设置中心设置）；设置后密码由环境变量管理 |
+| `AELORA_DATA_DIR` | 配置、订阅历史、Aria2 会话和 Cookie 密钥目录，Docker 镜像默认 `/data` |
+| `AELORA_DOWNLOAD_DIR` | 首次运行时的默认本地下载目录，Docker 镜像默认 `/downloads` |
+| `AELORA_LOCAL_ENABLED` | `true` / `false`，启动时覆盖本地引擎开关 |
+| `AELORA_DESKTOP` | `false` 关闭桌面集成（自动打开浏览器、自启等） |
+| `AELORA_PORT` | Compose 对外映射的 Web 端口，默认 `8080` |
+| `AELORA_IMAGE` | Compose 使用的 GHCR 镜像，默认 `ghcr.io/aiqinxuancai/aelora:latest` |
+| `AELORA_WITH_FFMPEG` | 源码构建 Compose 覆盖配置是否安装 ffmpeg，默认 `false` |
 | `ASPNETCORE_URLS` | Web 监听地址，默认 `http://0.0.0.0:8080`；端口被占用时依次顺延 |
-| `ARIA2FAST_UPDATE_CHECK` | `false` 关闭定时检查新版本（设置页仍可手动检查） |
-| `ARIA2FAST_UPDATE_URL` | 检查新版本使用的 GitHub Release 接口地址，默认本项目的 `releases/latest`，一般无需修改 |
+| `AELORA_UPDATE_CHECK` | `false` 关闭定时检查新版本（设置页仍可手动检查） |
+| `AELORA_UPDATE_URL` | 检查新版本使用的 GitHub Release 接口地址，默认本项目的 `releases/latest`，一般无需修改 |
 
 ## Windows / macOS 发行包
 
-从 [Releases](https://github.com/aiqinxuancai/Aria2Fast.Web/releases) 下载对应平台的发行包：
+从 [Releases](https://github.com/aiqinxuancai/Aelora/releases) 下载对应平台的发行包：
 
-- Windows 使用 `Aria2Fast.Web-win-x64.zip`。解压到可写目录后双击 `Aria2Fast.Web.exe`，程序常驻系统托盘。
-- macOS Intel 使用 `Aria2Fast.Web-osx-x64.dmg`，Apple Silicon 使用 `Aria2Fast.Web-osx-arm64.dmg`。最低要求至少为 macOS 15，以当期发行说明中对应架构的实测产物下限为准。
+- Windows 使用 `Aelora-win-x64.zip`。解压到可写目录后双击 `Aelora.exe`，程序常驻系统托盘。
+- macOS Intel 使用 `Aelora-osx-x64.dmg`，Apple Silicon 使用 `Aelora-osx-arm64.dmg`。最低要求至少为 macOS 15，以当期发行说明中对应架构的实测产物下限为准。
 
-打开 DMG 后，将 Aria2Fast Web 拖到「应用程序」，弹出镜像，再双击已安装的应用。使用 ad-hoc 签名的版本如果在首次打开时被阻止，请先对照 Release 的 `SHA256SUMS.txt` 检查包的校验和，然后在「系统设置 → 隐私与安全性」点「仍要打开」。发行包自带 .NET 和 aria2，macOS 也包含所需动态库。
+打开 DMG 后，将 Aelora 拖到「应用程序」，弹出镜像，再双击已安装的应用。使用 ad-hoc 签名的版本如果在首次打开时被阻止，请先对照 Release 的 `SHA256SUMS.txt` 检查包的校验和，然后在「系统设置 → 隐私与安全性」点「仍要打开」。发行包自带 .NET 和 aria2，macOS 也包含所需动态库。
+
+### 从 Aria2Fast Web 桌面版升级
+
+首次改用 Aelora 时，请从 [Releases](https://github.com/aiqinxuancai/Aelora/releases) 手动下载对应发行包。Windows 先退出旧程序，再把旧 `Aria2Fast Web` 目录中的 `data/` 复制到新 `Aelora.exe` 所在目录，保留配置与历史记录。macOS 将 `/Applications` 中的旧应用替换为 `Aelora.app`，如果 `~/Library/Application Support/Aelora` 尚不存在，Aelora 会自动继续使用 `~/Library/Application Support/Aria2Fast.Web`。后续 Aelora 版本可照常使用应用内自动更新。
 
 关闭浏览器后，Windows 通过系统托盘、macOS 通过菜单栏继续运行，也可再次双击打开界面。
 
-桌面版支持自动更新（见 [桌面集成 · 版本与自动更新](DESKTOP.md#版本与自动更新)）。手动升级时先安全退出程序。Windows 替换程序文件并保留 `data`。macOS 替换「应用程序」中的应用，默认数据仍在 `~/Library/Application Support/Aria2Fast.Web`，下载在其下的 `downloads`。可以从设置中心或菜单栏打开这两个目录。
+桌面版支持自动更新（见 [桌面集成 · 版本与自动更新](DESKTOP.md#版本与自动更新)）。手动升级时先安全退出程序。Windows 替换程序文件并保留 `data`。macOS 替换「应用程序」中的应用，默认数据仍在 `~/Library/Application Support/Aelora`，下载在其下的 `downloads`。可以从设置中心或菜单栏打开这两个目录。
 
-旧 macOS 平铺版迁移时，退出旧程序，再把解压目录中 `data/` 的内容复制到新数据目录，或使用 `ARIA2FAST_DATA_DIR` 指向旧目录。迁移或移动应用后，如果之前开了自启，请在新应用的设置中心关闭再开启一次，以更新启动路径。其他部署也可以使用数据目录变量指定固定位置。
+旧 macOS 应用包的数据目录会自动迁移使用：如果 `~/Library/Application Support/Aelora` 尚不存在，而 `~/Library/Application Support/Aria2Fast.Web` 存在，Aelora 会继续使用旧目录；两个目录都存在时优先使用新目录。旧 macOS 平铺版的数据仍在解压目录的 `data/` 中，退出旧程序后可将其内容复制到新数据目录，或使用 `AELORA_DATA_DIR` 指向旧目录。迁移或移动应用后，如果之前开了自启，请在新应用的设置中心关闭再开启一次，以更新启动路径。其他部署也可以使用数据目录变量指定固定位置。
 
 仍在使用已核验的旧发行包时，可在终端运行 `xattr -dr com.apple.quarantine "<解压目录>"` 清除包内各文件的隔离标记，并建议将程序放到 `~/Applications`，以便登录项运行。
 
@@ -65,7 +83,7 @@
 
 ## 公网访问与安全
 
-- 默认无需密码，开放到公网或不信任网络前请务必在「设置中心」或通过 `ARIA2FAST_PASSWORD` 设置访问密码。
+- 默认无需密码，开放到公网或不信任网络前请务必在「设置中心」或通过 `AELORA_PASSWORD` 设置访问密码。
 - 公网访问请使用 HTTPS 反向代理，并尽量限制访问来源。
 - 不要对外公开 Aria2 RPC 端口。
 - 配置文件包含服务密钥，请保护好数据目录或数据卷；设置页面会向浏览器返回可编辑的密钥。

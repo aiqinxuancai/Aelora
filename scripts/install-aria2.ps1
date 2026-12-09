@@ -1,4 +1,4 @@
-param([string]$Destination = (Join-Path $PSScriptRoot '../src/Aria2Fast.Web/bin/Debug/net10.0/aria2'))
+param([string]$Destination = (Join-Path $PSScriptRoot '../src/Aelora/bin/Debug/net10.0/aria2'))
 $ErrorActionPreference = 'Stop'
 $version = '1.37.0'
 $url = "https://github.com/aria2/aria2/releases/download/release-$version/aria2-$version-win-64bit-build1.zip"
@@ -16,7 +16,7 @@ function Invoke-WithRetry([string]$What, [scriptblock]$Action, [int]$Attempts = 
     }
 }
 
-$temporary = Join-Path ([IO.Path]::GetTempPath()) ('aria2fast-' + [Guid]::NewGuid().ToString('N'))
+$temporary = Join-Path ([IO.Path]::GetTempPath()) ('aelora-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $temporary, $Destination | Out-Null
 try {
     $zip = Join-Path $temporary 'aria2.zip'
@@ -37,7 +37,7 @@ try {
 } finally {
     $resolved = [IO.Path]::GetFullPath($temporary)
     $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
-    if ($resolved.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase) -and (Split-Path $resolved -Leaf).StartsWith('aria2fast-')) {
+    if ($resolved.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase) -and (Split-Path $resolved -Leaf).StartsWith('aelora-')) {
         Remove-Item -LiteralPath $resolved -Recurse -Force
     }
 }

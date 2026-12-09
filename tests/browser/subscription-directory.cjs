@@ -3,7 +3,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 
 module.exports=async function verifySubscriptionDirectory(page,fixture){
-  const directoryHistory=await page.evaluate(()=>Object.entries(localStorage).filter(([key])=>key.startsWith('aria2fast.directories.')));
+  const directoryHistory=await page.evaluate(()=>Object.entries(localStorage).filter(([key])=>key.startsWith('aelora.directories.')));
   const subscriptions=()=>page.evaluate(()=>fetch('/api/subscriptions').then(r=>r.json()));
   const initial=await subscriptions();
   const input=name=>page.locator('#sub-form [name='+name+']');
@@ -99,12 +99,12 @@ module.exports=async function verifySubscriptionDirectory(page,fixture){
   await page.locator('#modal-close').click();
 
   await page.evaluate(async id=>{
-    await fetch('/api/subscriptions/'+id,{method:'DELETE',headers:{'X-Aria2Fast':'1'}});
+    await fetch('/api/subscriptions/'+id,{method:'DELETE',headers:{'X-Aelora':'1'}});
     const {subscriptions}=await import('/js/subscriptions.js');
     await subscriptions();
   },saved.id);
   await page.evaluate(history=>{
-    for(const key of Object.keys(localStorage))if(key.startsWith('aria2fast.directories.'))localStorage.removeItem(key);
+    for(const key of Object.keys(localStorage))if(key.startsWith('aelora.directories.'))localStorage.removeItem(key);
     for(const [key,value] of history)localStorage.setItem(key,value);
   },directoryHistory);
   assert.equal((await subscriptions()).length,initial.length);

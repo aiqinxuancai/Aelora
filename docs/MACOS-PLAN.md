@@ -15,7 +15,7 @@
 
 ### 当前用户流程
 
-1. 下载 `Aria2Fast.Web-osx-*.tar.gz` → 解压（通常落在 `~/Downloads`）→ 双击 `Start.command`；
+1. 下载 `Aelora-osx-*.dmg` → 打开镜像并将 Aelora 拖入「应用程序」；
 2. 被 Gatekeeper 拦截（没有签名和公证），去「系统设置 → 隐私与安全性」放行；
 3. 服务在终端窗口里运行，**关掉终端服务就停了**；
 4. 在网页设置里点「创建桌面快捷方式」，才得到不开终端的 `.app` 启动器。
@@ -26,10 +26,10 @@
 | --- | --- | --- | --- |
 | P1 | 压缩包解压后每个文件都带 `com.apple.quarantine`：`Start.command`、主程序、`aria2c` 和每个 dylib 都会被单独检查。macOS 15 去掉了「右键 → 打开」的绕过办法；`aria2c` 由后台进程启动，被拦时用户可能看不到弹窗（待真机验证） | 发布流程 | 首次运行要放行好几次，aria2 可能直接启动失败 |
 | P2 | 发行包里没有 `.app`，第一次只能用终端启动 | [release.yml](../.github/workflows/release.yml) | 门槛高 |
-| P3 | 设置里生成的 `.app` 是 shell 脚本 `exec` 主程序，进程身份仍属于这个 bundle。再次双击时，LaunchServices 认为应用已经在运行，只会发 reopen 事件，不会启动新进程，于是「单实例时打开浏览器」的逻辑不会执行，双击没有反应（待真机验证）；另外这个 `.app` 没有图标 | [DesktopService.cs](../src/Aria2Fast.Web/Services/DesktopService.cs) `CreateShortcut` | 「再次双击打开界面」失效 |
-| P4 | 开机自启时 macOS 也会打开浏览器（只排除了 Windows），但设置页写的是「登录后隐藏窗口运行」 | [DesktopService.cs](../src/Aria2Fast.Web/Services/DesktopService.cs) `Started`、[desktop-settings.js](../src/Aria2Fast.Web/wwwroot/js/desktop-settings.js) | 每次登录都弹浏览器，与文案不符 |
-| P5 | 启动失败和「数据目录被占用」只在 Windows 上弹窗 | [Program.cs](../src/Aria2Fast.Web/Program.cs) 两处 `ShowErrorBox` | 通过 `.app` 或自启启动失败时，用户什么都看不到 |
-| P6 | 数据目录默认在程序目录下，程序常被放在 `~/Downloads`。`~/Downloads`、`~/Documents`、`~/Desktop` 受 TCC 管控，launchd 启动这些位置的程序、访问其中文件时经常报 `Operation not permitted` | [Program.cs](../src/Aria2Fast.Web/Program.cs)、[StateStore.cs](../src/Aria2Fast.Web/Infrastructure/StateStore.cs) | 开机自启可能悄悄失败（待真机验证） |
+| P3 | 设置里生成的 `.app` 是 shell 脚本 `exec` 主程序，进程身份仍属于这个 bundle。再次双击时，LaunchServices 认为应用已经在运行，只会发 reopen 事件，不会启动新进程，于是「单实例时打开浏览器」的逻辑不会执行，双击没有反应（待真机验证）；另外这个 `.app` 没有图标 | [DesktopService.cs](../src/Aelora/Services/DesktopService.cs) `CreateShortcut` | 「再次双击打开界面」失效 |
+| P4 | 开机自启时 macOS 也会打开浏览器（只排除了 Windows），但设置页写的是「登录后隐藏窗口运行」 | [DesktopService.cs](../src/Aelora/Services/DesktopService.cs) `Started`、[desktop-settings.js](../src/Aelora/wwwroot/js/desktop-settings.js) | 每次登录都弹浏览器，与文案不符 |
+| P5 | 启动失败和「数据目录被占用」只在 Windows 上弹窗 | [Program.cs](../src/Aelora/Program.cs) 两处 `ShowErrorBox` | 通过 `.app` 或自启启动失败时，用户什么都看不到 |
+| P6 | 数据目录默认在程序目录下，程序常被放在 `~/Downloads`。`~/Downloads`、`~/Documents`、`~/Desktop` 受 TCC 管控，launchd 启动这些位置的程序、访问其中文件时经常报 `Operation not permitted` | [Program.cs](../src/Aelora/Program.cs)、[StateStore.cs](../src/Aelora/Infrastructure/StateStore.cs) | 开机自启可能悄悄失败（待真机验证） |
 | P7 | aria2 来自 `macos-15` 构建机上的 Homebrew，预编译包通常以 macOS 15 为最低版本；CI 只在 15 上运行过 `--version` | [bundle-macos.py](../scripts/bundle-macos.py) | macOS 14 及更早的系统很可能无法运行 aria2 |
 | P8 | 没有菜单栏图标，后台运行时没有可见入口，退出只能进网页设置 | — | 不知道程序是否在运行，也不方便退出 |
 | P9 | `Start.command` 写死打印 `http://localhost:8080`，自动换端口后地址就不对了 | [start-macos.command](../scripts/start-macos.command) | 小问题，容易误导 |
@@ -57,11 +57,11 @@
 #### Bundle 结构
 
 ```
-Aria2Fast Web.app/
+Aelora.app/
   Contents/
     Info.plist
     MacOS/
-      Aria2Fast.Web            ← 主程序（CFBundleExecutable），同目录可含 .NET 原生文件
+      Aelora            ← 主程序（CFBundleExecutable），同目录可含 .NET 原生文件
     Helpers/
       aria2c
     Frameworks/
@@ -78,7 +78,7 @@ Aria2Fast Web.app/
 - `AppPaths` 检测到 `BaseDirectory` 形如 `*.app/Contents/MacOS/` 时：
   - `ContentRoot` = `../Resources`；
   - `BundledAria2` = `../Helpers/aria2c`，aria2 主程序的动态加载路径指向 `../Frameworks`；
-  - 默认 `DataDirectory` = `~/Library/Application Support/Aria2Fast.Web`（bundle 内不可写，写入还会破坏签名；`ARIA2FAST_DATA_DIR` 仍然优先）。
+  - 默认 `DataDirectory` = `~/Library/Application Support/Aelora`（bundle 内不可写，写入还会破坏签名；`AELORA_DATA_DIR` 仍然优先）。
   - 默认下载目录为 `数据目录/downloads`。
 - 旧版平铺布局与 Windows 启动方式继续兼容。新版 macOS Release 发布 DMG，CI 保留平铺产物用于回归。
 
@@ -92,11 +92,11 @@ Aria2Fast Web.app/
 
 服务进程照常运行现在的 `Program.cs` 逻辑，由它打开浏览器。LaunchAgent 直接以 `--server --autostart` 启动服务进程，不经过启动器。
 
-> 风险：启动器退出后，子进程会被 launchd 接管，需要在真机上确认它不会随启动器一起被结束，TCC 授权提示里显示的也是「Aria2Fast Web」。
+> 风险：启动器退出后，子进程会被 launchd 接管，需要在真机上确认它不会随启动器一起被结束，TCC 授权提示里显示的也是「Aelora」。
 
 #### 设置页调整
 
-- 在 bundle 中运行时，**隐藏**「创建桌面快捷方式」，改为提示「把 Aria2Fast Web 拖到『应用程序』或 Dock」。macOS 的 `DesktopService.Status()` 增加 `bundle` 和 `platform` 字段。旧平铺版新建的快捷方式使用 `--desktop-launcher`，由启动器派生后台进程。
+- 在 bundle 中运行时，**隐藏**「创建桌面快捷方式」，改为提示「把 Aelora 拖到『应用程序』或 Dock」。macOS 的 `DesktopService.Status()` 增加 `bundle` 和 `platform` 字段。旧平铺版新建的快捷方式使用 `--desktop-launcher`，由启动器派生后台进程。
 - 数据目录说明里显示新位置。
 
 #### 图标
@@ -108,14 +108,14 @@ Aria2Fast Web.app/
 在 `release.yml` 的 macOS 任务中，平铺目录测试通过后新增以下步骤：
 
 1. `scripts/bundle-macos-app.py`：组装上面的结构，并从模板生成 `Info.plist`：
-   - `CFBundleIdentifier=com.aria2fast.web`、`CFBundleName`/`CFBundleDisplayName`；
+   - `CFBundleIdentifier=com.aelora.app`、`CFBundleName`/`CFBundleDisplayName`；
    - `CFBundleShortVersionString`/`CFBundleVersion` 取 tag；
    - `CFBundleIconFile=AppIcon`、`LSUIElement=true`（没有 AppKit 事件循环时不能显示 Dock 图标，否则会被系统标记为「未响应」）；
    - `LSMinimumSystemVersion` 取 Phase 0 确认的实际下限。
 2. 由内向外 ad-hoc 签名：Helpers 中的 dylib 与 `aria2c` → 主程序 → 整个 bundle；然后运行 `codesign --verify --deep --strict`。签名之后不能再修改 bundle 内任何文件，否则会提示「已损坏」。
-3. `hdiutil create -format UDZO` 生成 `Aria2Fast.Web-osx-<arch>.dmg`，内含 `.app` 和指向 `/Applications` 的快捷方式。
+3. `hdiutil create -format UDZO` 生成 `Aelora-osx-<arch>.dmg`，内含 `.app` 和指向 `/Applications` 的快捷方式。
 4. 冒烟测试（新增 `tests/macos_app.py`）：
-   - 直接运行 `Contents/MacOS/Aria2Fast.Web`（并设置 `ARIA2FAST_DATA_DIR`），验证启动器能拉起服务进程、页面可访问、aria2 从 Helpers 启动、再次运行能识别已有实例、启动器进程会退出；
+   - 直接运行 `Contents/MacOS/Aelora`（并设置 `AELORA_DATA_DIR`），验证启动器能拉起服务进程、页面可访问、aria2 从 Helpers 启动、再次运行能识别已有实例、启动器进程会退出；
    - 用 `open` 启动一次，验证 LaunchServices 路径可用；
    - 最后检查签名。
 
@@ -125,7 +125,7 @@ Aria2Fast Web.app/
 
 #### 旧版数据迁移
 
-旧 tar.gz 用户的数据在解压目录的 `data/` 下。可把旧目录的内容复制到 `~/Library/Application Support/Aria2Fast.Web`，或设置 `ARIA2FAST_DATA_DIR`。旧版已开启自启时，在新应用的设置中心关闭再开启一次，以更新启动路径。
+旧 tar.gz 用户的数据在解压目录的 `data/` 下。可把旧目录的内容复制到 `~/Library/Application Support/Aelora`，或设置 `AELORA_DATA_DIR`。从旧应用包升级时，Aelora 会在新数据目录不存在时继续使用 `~/Library/Application Support/Aria2Fast.Web`。旧版已开启自启时，在新应用的设置中心关闭再开启一次，以更新启动路径。
 
 ### Phase 2：菜单栏图标（解决 P8）
 
@@ -133,7 +133,7 @@ Aria2Fast Web.app/
 
 - AppKit 在原始主线程运行，Web 主机在后台线程运行。菜单退出先调用 `StopApplication`，主机完成关闭和数据清理后再退出 AppKit。Finder 可把重复打开事件交给运行中的 AppKit 进程。
 - 把 `WindowsTrayService` 中与平台无关的菜单逻辑（菜单项、执行动作）抽出来，两个平台共用。
-- 开机自启可以考虑改用 `SMAppService`（macOS 13+），这样会以「Aria2Fast Web」的名字出现在「登录项」中。需要先确认 ad-hoc 签名下能否使用，不能用就保留 LaunchAgent。
+- 开机自启可以考虑改用 `SMAppService`（macOS 13+），这样会以「Aelora」的名字出现在「登录项」中。需要先确认 ad-hoc 签名下能否使用，不能用就保留 LaunchAgent。
 - 风险：objc 互操作容易出错，又没法在本机调试，完全依赖真机反复验证，工作量明显大于前两个阶段。
 
 ### Phase 3：签名与公证（可选，取决于是否购买 Apple Developer）

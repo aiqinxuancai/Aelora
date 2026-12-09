@@ -1,15 +1,20 @@
 services:
-  aria2fast:
-    image: ${ARIA2FAST_IMAGE:-ghcr.io/aiqinxuancai/aria2fast.web:latest}
+  aelora:
+    image: ${AELORA_IMAGE:-ghcr.io/aiqinxuancai/aelora:latest}
     restart: unless-stopped
     ports:
-      - "${ARIA2FAST_PORT:-8080}:8080"
+      - "${AELORA_PORT:-8080}:8080"
       # Match these container ports to the BT / DHT ports in Settings.
       - "16888:16888/tcp"
       - "16888:16888/udp"
     environment:
       TZ: Asia/Shanghai
+      AELORA_PASSWORD: ${AELORA_PASSWORD:-}
       ARIA2FAST_PASSWORD: ${ARIA2FAST_PASSWORD:-}
+      AELORA_DATA_DIR: ${AELORA_DATA_DIR:-}
+      ARIA2FAST_DATA_DIR: ${ARIA2FAST_DATA_DIR:-}
+      AELORA_DOWNLOAD_DIR: ${AELORA_DOWNLOAD_DIR:-}
+      ARIA2FAST_DOWNLOAD_DIR: ${ARIA2FAST_DOWNLOAD_DIR:-}
     volumes:
       - app-data:/data
       - downloads:/downloads
