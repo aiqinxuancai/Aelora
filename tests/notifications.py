@@ -2,7 +2,7 @@
 import json
 import time
 from pathlib import Path
-from integration import start_app, TASKS, NOTIFICATIONS, PUSH_CODES
+from integration import start_app, TASKS, NOTIFICATIONS, PUSH_CODES, PUSH_TITLE_REQUESTS
 
 
 def wait_for(predicate):
@@ -101,5 +101,47 @@ try:
         wait_for(lambda: record(gid)['notified'])
         assert sum(p != failing for p, _ in NOTIFICATIONS) == 1
     print('PASS notification titles, file details, independent switches, dual delivery and isolated retries')
+
+    # AI titles: off by default; when on, the selected AI names the work and episode, and retries reuse the title.
+    assert PUSH_TITLE_REQUESTS == []
+    api('/ai/profiles', 'POST', {'id': 'title-ai', 'name': '推送标题', 'baseUrl': fixture, 'modelName': 'push-title-model',
+                                 'apiKey': 'test-key', 'protocol': 'OpenAIChatCompletions'})
+    settings = {**api('/state')['settings'], 'pushEnabled': True, 'barkEnabled': True, 'aiPushTitle': True}
+    api('/settings', 'PUT', settings)
+    assert api('/state')['settings']['aiPushTitle'] is True
+    NOTIFICATIONS.clear()
+    for endpoint in ['/push/test', '/bark/test']:
+        result = api(endpoint, 'POST')
+        assert result == {'aiTitle': '通知作品 第2季 第05集', 'aiError': None}, result
+    assert 'Sousou no Frieren' in PUSH_TITLE_REQUESTS[-1]['name'], PUSH_TITLE_REQUESTS
+    assert NOTIFICATIONS[0][1]['text'] == ['通知作品 第2季 第05集 · 下载完成（测试）'] and NOTIFICATIONS[1][1]['title'] == '通知作品 第2季 第05集', NOTIFICATIONS
+
+    NOTIFICATIONS.clear()
+    PUSH_TITLE_REQUESTS.clear()
+    PUSH_CODES['bark'] = 400
+    long_name = '[字幕组] 通知作品 第二季 Notify Work S2 - 05 [WebRip 1080p HEVC-10bit AAC][简繁内封字幕].mkv'
+    gid = complete(files=[{'path': '/downloads/' + long_name, 'length': '94208'}])
+    wait_for(lambda: record(gid)['pushDeerNotified'])
+    wait_for(lambda: sum(p == 'bark' for p, _ in NOTIFICATIONS) >= 2)
+    PUSH_CODES['bark'] = 200
+    wait_for(lambda: record(gid)['notified'])
+    assert PUSH_TITLE_REQUESTS == [{'name': long_name, 'files': []}], PUSH_TITLE_REQUESTS
+    assert NOTIFICATIONS[0] == ('pushdeer', {'pushkey': ['deer-key'], 'text': ['通知作品 第2季 第05集 · 下载完成'], 'desp': ['92 KB'], 'type': ['text']}), NOTIFICATIONS
+    assert all(body['title'] == '通知作品 第2季 第05集' for p, body in NOTIFICATIONS if p == 'bark'), NOTIFICATIONS
+
+    # A failing AI: the test buttons report it, and completions still go out under the original name.
+    api('/ai/profiles', 'POST', {'id': 'broken-ai', 'name': '失效接口', 'baseUrl': fixture + '/invalid', 'modelName': 'm',
+                                 'apiKey': 'test-key', 'protocol': 'OpenAIChatCompletions'})
+    api('/ai/profiles/broken-ai/select', 'POST')
+    NOTIFICATIONS.clear()
+    result = api('/push/test', 'POST')
+    assert result['aiTitle'] is None and '401' in result['aiError'], result
+    assert NOTIFICATIONS[-1][1]['text'][0].startswith('[ANi] 葬送的芙莉莲'), NOTIFICATIONS
+    NOTIFICATIONS.clear()
+    gid = complete(files=[{'path': '/downloads/' + long_name, 'length': '94208'}])
+    wait_for(lambda: record(gid)['notified'])
+    assert [body.get('title', body.get('text', [''])[0]) for _, body in NOTIFICATIONS] == [long_name + ' · 下载完成', long_name], NOTIFICATIONS
+    assert any(n['level'] == 'warning' and 'AI 精简推送标题失败' in n['message'] for n in api('/state')['notices'])
+    print('PASS AI notification titles, reused across retries, falling back to the original name')
 finally:
     cleanup()

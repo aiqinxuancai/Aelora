@@ -8,6 +8,9 @@ internal sealed record DownloadCompletion(string Name, string Details)
 {
     private static readonly string[] SizeUnits = ["B", "KB", "MB", "GB", "TB"];
 
+    /// <summary>Selected video file names, for the AI that shortens the title.</summary>
+    public IReadOnlyList<string> Files { get; init; } = [];
+
     public string PushDeerTitle => Name + " · 下载完成";
 
     public string PushDeerBody(string? link) => link == null ? Details
@@ -36,7 +39,7 @@ internal sealed record DownloadCompletion(string Name, string Details)
         if (size == 0 && selected.Count == files.Count) size = Length(task["totalLength"]).GetValueOrDefault();
         if (size > 0) details.Add(FormatSize(size));
 
-        return new(SingleLine(name), string.Join(" · ", details));
+        return new(SingleLine(name), string.Join(" · ", details)) { Files = selected.Select(f => f.Name).Where(ReleaseNames.IsVideo).ToArray() };
     }
 
     private static string? SourceName(string source)

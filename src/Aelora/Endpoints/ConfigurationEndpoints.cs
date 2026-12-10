@@ -102,15 +102,29 @@ public static class ConfigurationEndpoints
         api.MapPost("/nodes/{id}/test", (string id, AriaRpc rpc, CancellationToken ct) => rpc.Call("getVersion", nodeId: id, ct: ct));
         api.MapGet("/nodes/{id}/directory", async (string id, DownloadPaths paths, CancellationToken ct) => new { directory = await paths.Default(id, ct) });
         var notificationSample = new DownloadCompletion("示例视频.mkv", "256 MB");
-        api.MapPost("/push/test", async (BackgroundWorker worker, CancellationToken ct) =>
+        // With AI titles on, the tests show what the AI makes of a long release name; an AI failure is reported and the test still sent.
+        async Task<(DownloadCompletion Sample, string? AiTitle, string? AiError)> Sample(StateStore store, BackgroundWorker worker, CancellationToken ct)
         {
-            await worker.Push(notificationSample.PushDeerTitle + "（测试）", notificationSample.PushDeerBody(null), ct);
-            return Results.Ok();
+            if (!store.Read().Settings.AiPushTitle) return (notificationSample, null, null);
+            var sample = new DownloadCompletion(PushTitles.Sample, "256 MB");
+            try
+            {
+                var title = await worker.AiTitle(sample, ct);
+                return (sample with { Name = title }, title, null);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) { return (sample, null, ex.Message); }
+        }
+        api.MapPost("/push/test", async (BackgroundWorker worker, StateStore store, CancellationToken ct) =>
+        {
+            var (sample, aiTitle, aiError) = await Sample(store, worker, ct);
+            await worker.Push(sample.PushDeerTitle + "（测试）", sample.PushDeerBody(null), ct);
+            return new { aiTitle, aiError };
         });
-        api.MapPost("/bark/test", async (BackgroundWorker worker, CancellationToken ct) =>
+        api.MapPost("/bark/test", async (BackgroundWorker worker, StateStore store, CancellationToken ct) =>
         {
-            await worker.PushBark(notificationSample.Name, notificationSample.BarkBody(null) + "\n这是一条测试通知", ct);
-            return Results.Ok();
+            var (sample, aiTitle, aiError) = await Sample(store, worker, ct);
+            await worker.PushBark(sample.Name, sample.BarkBody(null) + "\n这是一条测试通知", ct);
+            return new { aiTitle, aiError };
         });
         api.MapPost("/ai/test", async (AiService ai, CancellationToken ct) => new { text = await ai.Send("请回复：连接成功", "你是接口测试助手。", ct) });
         api.MapPost("/ai/test-profile", async (AiProfile profile, AiService ai, CancellationToken ct) =>

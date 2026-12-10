@@ -82,6 +82,8 @@ public sealed class WebSettings : IJsonOnDeserialized
     public bool BarkEnabled { get; set; }
     public string BarkEndpoint { get; set; } = "https://api.day.app/";
     public string BarkKey { get; set; } = "";
+    /// <summary>Push "作品名 第05集" read by the selected AI from the release name instead of the full file name.</summary>
+    public bool AiPushTitle { get; set; }
     /// <summary>Address this site is reached at from outside (e.g. behind a reverse proxy); notifications link to the player with it.</summary>
     public string PublicUrl { get; set; } = "";
     public OssSettings Oss { get; set; } = new();

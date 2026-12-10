@@ -25,4 +25,17 @@ module.exports=async(page,fixture)=>{
   await page.locator('#test-push').waitFor();
   assert.equal(await page.locator('[name=pushEnabled]').isChecked(),true);
   assert.equal(await page.locator('[name=barkEnabled]').isChecked(),false);
+  // AI titles: the switch is saved, and the test reports what the AI made of a sample release name (or why it could not).
+  assert.equal(await page.locator('[name=aiPushTitle]').isChecked(),false);
+  await page.locator('[name=aiPushTitle]').check();
+  await test('#test-push','/api/push/test');
+  await page.locator('.toast').filter({hasText:/AI 标题：|AI 精简标题失败/}).waitFor();
+  await page.reload();
+  await page.locator('#test-push').waitFor();
+  assert.equal(await page.locator('[name=aiPushTitle]').isChecked(),true);
+  await page.locator('[name=aiPushTitle]').uncheck();
+  await test('#test-push','/api/push/test');
+  await page.reload();
+  await page.locator('#test-push').waitFor();
+  assert.equal(await page.locator('[name=aiPushTitle]').isChecked(),false);
 };

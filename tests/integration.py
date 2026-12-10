@@ -38,6 +38,7 @@ BGM_AGENTS = []
 MIKAN_IMAGES = []
 MIKAN_CHECKS = []
 SUBSCRIPTION_AUTOFILL_REQUESTS = []
+PUSH_TITLE_REQUESTS = []
 DANMAKU_XML = '<i><d p="0.5,1,25,16777215">播放页弹幕</d></i>'
 DANMAKU_PC_XML = '<i><d p="0.5,1,25,16777215">弹弹play 在线弹幕</d></i>'
 DANMAKU_PC_TOKEN = 'danmaku-test-key'
@@ -321,6 +322,9 @@ class Fixtures(BaseHTTPRequestHandler):
             ai_text = json.dumps({'namePath': '补全/作品:测试', 'season': 2, 'name': '补全作品 第二季 · Fixture'}, ensure_ascii=False)
             if 'autofill-incomplete' in self.path or 'autofill-incomplete' in json.dumps(body):
                 ai_text = '{"namePath":"部分结果","season":2}'
+        if '下载完成通知的标题整理助手' in json.dumps(body, ensure_ascii=False):
+            PUSH_TITLE_REQUESTS.append(next(json.loads(m['content']) for m in body.get('messages', []) if m.get('role') == 'user'))
+            ai_text = json.dumps({'title': '通知作品', 'season': 2, 'episode': '05'}, ensure_ascii=False)
         if '番剧调查 Agent' in json.dumps(body, ensure_ascii=False):
             ai_text = json.dumps({'action': 'finish', 'score': None, 'overview': '作品概况', 'originalWork': '原作资料尚未核实', 'adaptation': '改编资料尚未核实', 'review': '测试评析', 'recommendation': '建议参考官方信息', 'caveats': '未联网核实'}, ensure_ascii=False)
         if '媒体库刮削 Agent' in json.dumps(body, ensure_ascii=False):

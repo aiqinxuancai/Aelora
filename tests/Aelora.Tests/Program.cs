@@ -41,6 +41,33 @@ Test("Invalid regex rejected", () => Throws<ArgumentException>(() => Validation.
 Test("Safe directory segment preserves Chinese", () => { Assert(Validation.Segment("魔法/少女:01") == "魔法_少女_01"); Throws<ArgumentException>(() => Validation.Segment("..")); });
 Test("HTTP URL excludes userinfo and file scheme", () => { Throws<ArgumentException>(() => Validation.HttpUrl("file:///a")); Throws<ArgumentException>(() => Validation.HttpUrl("http://user:pass@example.com")); });
 Test("AI JSON strips fences", () => Assert(AiService.CleanJson("before\n" + '{' + "\"score\":8}" + "\nafter") == "{\"score\":8}"));
+Test("AI push titles read work, season and episode from the answer", () =>
+{
+    Assert(PushTitles.Parse("```json\n{\"title\":\"葬送的芙莉莲\",\"season\":2,\"episode\":\"05\"}\n```") == "葬送的芙莉莲 第2季 第05集");
+    Assert(PushTitles.Parse("{\"title\":\"Work\",\"season\":1,\"episode\":\"01-12\"}") == "Work 第01-12集");
+    Assert(PushTitles.Parse("{\"title\":\"Work\",\"season\":0,\"episode\":\"12.5\"}") == "Work 第12.5集");
+    Assert(PushTitles.Parse("{\"title\":\"Work\",\"episode\":\"OVA\"}") == "Work OVA");
+    Assert(PushTitles.Parse("{\"title\":\"  Movie\\n Title \",\"season\":0,\"episode\":\"\"}") == "Movie Title");
+    // Malformed decorations are dropped rather than losing the title.
+    Assert(PushTitles.Parse("{\"title\":\"Work\",\"season\":\"2\",\"episode\":5}") == "Work");
+    Assert(PushTitles.Parse("{\"title\":\"Work\",\"season\":200,\"episode\":\"" + new string('1', 30) + "\"}") == "Work");
+    foreach (var answer in new[] { "{\"title\":\"\",\"season\":0,\"episode\":\"05\"}", "{\"season\":2}", "[]", "not json", "{\"title\":\"" + new string('x', 81) + "\"}" })
+        Throws<InvalidDataException>(() => PushTitles.Parse(answer));
+});
+Test("AI push title prompt keeps CJK readable and lists the other video files", () =>
+{
+    string? prompt = null, instruction = null;
+    var title = PushTitles.Suggest("[G] 作品 [01-02]", ["[G] 作品 [01-02]", "[G] 作品 - 01.mkv", "[G] 作品 - 02.mkv"], (p, i, _) =>
+    {
+        prompt = p; instruction = i;
+        return Task.FromResult("{\"title\":\"作品\",\"season\":0,\"episode\":\"01-02\"}");
+    }).GetAwaiter().GetResult();
+    Assert(title == "作品 第01-02集");
+    var sent = System.Text.Json.Nodes.JsonNode.Parse(prompt!)!;
+    Assert(prompt!.Contains("作品") && sent["name"]!.ToString() == "[G] 作品 [01-02]");
+    Assert(sent["files"]!.AsArray().Select(x => x!.ToString()).SequenceEqual(["[G] 作品 - 01.mkv", "[G] 作品 - 02.mkv"]));
+    Assert(instruction!.Contains("不可信") && instruction.Contains("\"title\""));
+});
 Test("AI protocol custom version", () => Assert(AiProtocol.BuildRequestUrl(AiProtocolType.OpenAIChatCompletions, "https://example.com/v1", "test") == "https://example.com/v1/chat/completions"));
 Test("AppConfig prefers canonical keys and falls back when they are missing or blank", () =>
 {

@@ -1,5 +1,12 @@
 # 实际测试记录
 
+## 2026-12-10 AI 精简推送标题
+
+- 「通知推送」新增「AI 精简标题」开关（默认关闭）。开启后，下载完成时由当前使用的 AI 接口从种子名 / 文件名中提取作品名、季度和集数，PushDeer 与 Bark 推送「作品名 第2季 第05集」，不再推送完整发布名。季度、集数格式异常时只去掉这一部分，保留作品名；作品名缺失、过长或返回内容无法解析时按原名推送。每个任务只请求一次 AI，渠道重试时沿用同一标题；AI 失败或 30 秒无响应后，2 分钟内不再请求，并在活动日志中记录警告。
+- Release 构建无警告、无错误；135 项 .NET 测试通过，新增标题解析与格式化（季度、合集、小数集、SP/OVA、异常字段、无效回答）和提示内容（中文不转义、批量任务附带其他视频文件、声明文件名不可信）。
+- `python tests/notifications.py` 通过，新增：开关默认关闭且不请求 AI；两个测试按钮返回并推送 AI 标题；Bark 失败重试期间 AI 仅被请求一次、两个渠道标题一致；AI 返回 401 时测试按钮报告原因并按原名发送，自动推送按原名发送并记录警告。`python tests/integration.py` 通过（转码部分因本机无 ffmpeg 跳过）。
+- `node tests/browser/smoke.cjs` 通过，无 JS 错误；`notifications.cjs` 新增开关保存、测试提示显示 AI 标题或失败原因。截图检查了桌面与 390px 手机下的设置分组（`artifacts/screenshots/push-ai-{1440,390}.png`）。识别效果使用模拟模型验证，未调用真实付费模型。
+
 ## 2026-12-03 macOS Intel 的 DMG 创建偶发占用
 
 - 用户提供的发布日志显示应用签名已通过 `codesign --verify --deep --strict`，失败点为 `hdiutil create` 的 `Resource busy`，并非 `install_name_tool` 的签名失效提示或最低 macOS 版本。GitHub runner 官方仓库记录了同类偶发问题（`actions/runner-images#7522`）；日志未提供具体占用进程，不能确定是哪个后台服务。

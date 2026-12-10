@@ -2,8 +2,14 @@ using Aelora.Infrastructure;
 
 namespace Aelora.Services;
 
-public sealed class BackgroundWorker(StateStore store, SubscriptionService subscriptions, AriaRpc rpc, HttpGateway http, LibraryService library, SubscriptionDownloads subscriptionDownloads, ILogger<BackgroundWorker> logger) : BackgroundService
+public sealed class BackgroundWorker(StateStore store, SubscriptionService subscriptions, AriaRpc rpc, HttpGateway http, LibraryService library, SubscriptionDownloads subscriptionDownloads, AiService ai, ILogger<BackgroundWorker> logger) : BackgroundService
 {
+    private static readonly TimeSpan AiTitleTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan AiTitlePause = TimeSpan.FromMinutes(2);
+    // Push titles already decided, kept until every channel has sent so a retry neither asks the AI again nor changes the title.
+    private readonly Dictionary<(string NodeId, string Gid), string> pushTitles = [];
+    private DateTimeOffset aiTitlesPausedUntil;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var nextCheck = DateTimeOffset.UtcNow.AddSeconds(8);
@@ -66,16 +72,51 @@ public sealed class BackgroundWorker(StateStore store, SubscriptionService subsc
                     var completion = DownloadCompletion.FromTask(task, download.Name);
                     var sent = true;
                     var link = download.NodeId == "local" ? library.PlayLink(task) : null;
-                    if (snapshot.Settings.PushEnabled && !download.PushDeerNotified)
-                        sent &= await NotifyCompletion(download, completion, link, bark: false, ct);
-                    if (snapshot.Settings.BarkEnabled && !download.BarkNotified)
-                        sent &= await NotifyCompletion(download, completion, link, bark: true, ct);
+                    var deer = snapshot.Settings.PushEnabled && !download.PushDeerNotified;
+                    var bark = snapshot.Settings.BarkEnabled && !download.BarkNotified;
+                    var pushed = (deer || bark) && snapshot.Settings.AiPushTitle ? await WithAiTitle(download, completion, ct) : completion;
+                    if (deer) sent &= await NotifyCompletion(download, pushed, link, bark: false, ct);
+                    if (bark) sent &= await NotifyCompletion(download, pushed, link, bark: true, ct);
                     if (!sent) continue;
+                    pushTitles.Remove((download.NodeId, download.Gid));
                     store.Update(s => s.Downloads.First(x => x.NodeId == download.NodeId && x.Gid == download.Gid).Notified = true);
                     store.Log("下载完成：" + completion.Name, "success");
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogDebug(ex, "节点完成检查失败 {Node}", node); }
+        }
+    }
+
+    /// <summary>
+    /// The completion named by the AI. When the AI is not set up, fails or is slow, the original name is pushed instead,
+    /// and the AI is left alone for a while so it cannot hold up the completions behind this one.
+    /// </summary>
+    private async Task<DownloadCompletion> WithAiTitle(Models.DownloadRecord download, DownloadCompletion completion, CancellationToken ct)
+    {
+        var key = (download.NodeId, download.Gid);
+        if (pushTitles.TryGetValue(key, out var title)) return completion with { Name = title };
+        if (DateTimeOffset.UtcNow < aiTitlesPausedUntil) return completion;
+        try { title = await AiTitle(completion, ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            aiTitlesPausedUntil = DateTimeOffset.UtcNow + AiTitlePause;
+            logger.LogWarning(ex, "AI 精简推送标题失败，使用原名称推送 {Name}", completion.Name);
+            store.Log("AI 精简推送标题失败，已使用原名称推送：" + completion.Name, "warning", ex.Message);
+            title = completion.Name;
+        }
+        pushTitles[key] = title;
+        return completion with { Name = title };
+    }
+
+    /// <summary>Asks the selected AI for a short title such as "作品名 第05集".</summary>
+    internal async Task<string> AiTitle(DownloadCompletion completion, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(AiTitleTimeout);
+        try { return await PushTitles.Suggest(completion.Name, completion.Files, (prompt, instruction, token) => ai.Send(prompt, instruction, token), timeout.Token); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException($"AI 接口 {AiTitleTimeout.TotalSeconds:0} 秒内没有返回");
         }
     }
 
