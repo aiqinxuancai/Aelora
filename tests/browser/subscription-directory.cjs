@@ -42,6 +42,9 @@ module.exports=async function verifySubscriptionDirectory(page,fixture){
   for(const width of [1440,390]){
     await page.setViewportSize({width,height:844});
     assert(await page.locator('#feed-preview').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Confirmation should fit the viewport');
+    // iOS Safari resolves a 0% flex-basis (flex:1) against the auto-height dialog as zero, leaving only the header and one line.
+    assert.equal(await page.locator('#feed-preview .preview-body').evaluate(el=>getComputedStyle(el).flexBasis),'auto');
+    assert(await page.locator('#feed-preview').evaluate(el=>el.querySelector('.preview-body').clientHeight>=Math.min(el.querySelector('.preview-body').scrollHeight,200)),'The preview body is not collapsed');
     await page.screenshot({path:path.resolve(__dirname,'../../artifacts/screenshots/subscription-directory-'+width+'.png')});
   }
   await page.setViewportSize(viewport);

@@ -11,6 +11,9 @@ internal sealed record DownloadCompletion(string Name, string Details)
     /// <summary>Selected video file names, for the AI that shortens the title.</summary>
     public IReadOnlyList<string> Files { get; init; } = [];
 
+    /// <summary>The last levels of the download directory, also for the AI: a subscription's folder is usually the work's Chinese name.</summary>
+    public string Folder { get; init; } = "";
+
     public string PushDeerTitle => Name + " · 下载完成";
 
     public string PushDeerBody(string? link) => link == null ? Details
@@ -39,8 +42,16 @@ internal sealed record DownloadCompletion(string Name, string Details)
         if (size == 0 && selected.Count == files.Count) size = Length(task["totalLength"]).GetValueOrDefault();
         if (size > 0) details.Add(FormatSize(size));
 
-        return new(SingleLine(name), string.Join(" · ", details)) { Files = selected.Select(f => f.Name).Where(ReleaseNames.IsVideo).ToArray() };
+        return new(SingleLine(name), string.Join(" · ", details))
+        {
+            Files = selected.Select(f => f.Name).Where(ReleaseNames.IsVideo).ToArray(),
+            Folder = FolderName(task["dir"]?.ToString())
+        };
     }
+
+    // "蜜柑计划RSS订阅/飙马野郎 JOJO的奇妙冒险/Season 1" from "/data/downloads/蜜柑计划RSS订阅/飙马野郎 JOJO的奇妙冒险/Season 1"; the levels above stay on this server.
+    private static string FolderName(string? directory) =>
+        string.Join('/', (directory ?? "").Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).TakeLast(3));
 
     private static string? SourceName(string source)
     {

@@ -54,10 +54,10 @@ Test("AI push titles read work, season and episode from the answer", () =>
     foreach (var answer in new[] { "{\"title\":\"\",\"season\":0,\"episode\":\"05\"}", "{\"season\":2}", "[]", "not json", "{\"title\":\"" + new string('x', 81) + "\"}" })
         Throws<InvalidDataException>(() => PushTitles.Parse(answer));
 });
-Test("AI push title prompt keeps CJK readable and lists the other video files", () =>
+Test("AI push title prompt keeps CJK readable, lists the other video files and the folder, and asks for a Chinese name", () =>
 {
     string? prompt = null, instruction = null;
-    var title = PushTitles.Suggest("[G] 作品 [01-02]", ["[G] 作品 [01-02]", "[G] 作品 - 01.mkv", "[G] 作品 - 02.mkv"], (p, i, _) =>
+    var title = PushTitles.Suggest("[G] 作品 [01-02]", ["[G] 作品 [01-02]", "[G] 作品 - 01.mkv", "[G] 作品 - 02.mkv"], "订阅/作品中文名/Season 1", (p, i, _) =>
     {
         prompt = p; instruction = i;
         return Task.FromResult("{\"title\":\"作品\",\"season\":0,\"episode\":\"01-02\"}");
@@ -66,7 +66,8 @@ Test("AI push title prompt keeps CJK readable and lists the other video files", 
     var sent = System.Text.Json.Nodes.JsonNode.Parse(prompt!)!;
     Assert(prompt!.Contains("作品") && sent["name"]!.ToString() == "[G] 作品 [01-02]");
     Assert(sent["files"]!.AsArray().Select(x => x!.ToString()).SequenceEqual(["[G] 作品 - 01.mkv", "[G] 作品 - 02.mkv"]));
-    Assert(instruction!.Contains("不可信") && instruction.Contains("\"title\""));
+    Assert(sent["folder"]!.ToString() == "订阅/作品中文名/Season 1");
+    Assert(instruction!.Contains("不可信") && instruction.Contains("\"title\"") && instruction.Contains("必须是简体中文作品名"));
 });
 Test("AI protocol custom version", () => Assert(AiProtocol.BuildRequestUrl(AiProtocolType.OpenAIChatCompletions, "https://example.com/v1", "test") == "https://example.com/v1/chat/completions"));
 Test("AppConfig prefers canonical keys and falls back when they are missing or blank", () =>

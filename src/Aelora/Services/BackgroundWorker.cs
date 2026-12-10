@@ -113,7 +113,7 @@ public sealed class BackgroundWorker(StateStore store, SubscriptionService subsc
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(AiTitleTimeout);
-        try { return await PushTitles.Suggest(completion.Name, completion.Files, (prompt, instruction, token) => ai.Send(prompt, instruction, token), timeout.Token); }
+        try { return await PushTitles.Suggest(completion.Name, completion.Files, completion.Folder, (prompt, instruction, token) => ai.Send(prompt, instruction, token), timeout.Token); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             throw new TimeoutException($"AI 接口 {AiTitleTimeout.TotalSeconds:0} 秒内没有返回");

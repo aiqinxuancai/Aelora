@@ -120,12 +120,13 @@ try:
     PUSH_TITLE_REQUESTS.clear()
     PUSH_CODES['bark'] = 400
     long_name = '[字幕组] 通知作品 第二季 Notify Work S2 - 05 [WebRip 1080p HEVC-10bit AAC][简繁内封字幕].mkv'
-    gid = complete(files=[{'path': '/downloads/' + long_name, 'length': '94208'}])
+    # Only the last three directory levels go to the AI: a subscription's folder usually holds the Chinese name.
+    gid = complete(files=[{'path': '/downloads/' + long_name, 'length': '94208'}], dir='D:\\下载\\蜜柑计划RSS订阅\\通知作品\\Season 2\\')
     wait_for(lambda: record(gid)['pushDeerNotified'])
     wait_for(lambda: sum(p == 'bark' for p, _ in NOTIFICATIONS) >= 2)
     PUSH_CODES['bark'] = 200
     wait_for(lambda: record(gid)['notified'])
-    assert PUSH_TITLE_REQUESTS == [{'name': long_name, 'files': []}], PUSH_TITLE_REQUESTS
+    assert PUSH_TITLE_REQUESTS == [{'name': long_name, 'folder': '蜜柑计划RSS订阅/通知作品/Season 2', 'files': []}], PUSH_TITLE_REQUESTS
     assert NOTIFICATIONS[0] == ('pushdeer', {'pushkey': ['deer-key'], 'text': ['通知作品 第2季 第05集 · 下载完成'], 'desp': ['92 KB'], 'type': ['text']}), NOTIFICATIONS
     assert all(body['title'] == '通知作品 第2季 第05集' for p, body in NOTIFICATIONS if p == 'bark'), NOTIFICATIONS
 

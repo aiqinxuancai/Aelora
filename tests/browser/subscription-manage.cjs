@@ -99,6 +99,19 @@ module.exports=async function verifySubscriptionManagement(page,fixture,data){
   await browser.getByRole('button',{name:'旧文件 /'}).click();
   await old.waitFor();
   assert.equal(await old.isChecked(),false);
+  // Long release names wrap on phones; once the list scrolls, each row still grows to fit its name and size instead of overlapping the next.
+  const layout=await browser.locator('[data-legacy-entries]').evaluate(list=>{
+    const names=[...list.querySelectorAll('.legacy-file span')];
+    const saved=names.map(name=>name.textContent);
+    names.forEach((name,index)=>name.textContent='[Sakurato] Steel Ball Run： JoJo no Kimyou na Bouken [0'+index+'][AVC-8bit 1080P AAC][CHS].mp4');
+    const rows=[...list.children].map(row=>row.getBoundingClientRect());
+    const overflowing=[...list.querySelectorAll('.legacy-file')].filter(row=>[...row.children].some(child=>child.getBoundingClientRect().bottom>row.getBoundingClientRect().bottom+0.5)).length;
+    const overlapping=rows.filter((row,index)=>index>0&&row.top<rows[index-1].bottom-0.5).length;
+    const result={scrolls:list.scrollHeight>list.clientHeight,overflowing,overlapping};
+    names.forEach((name,index)=>name.textContent=saved[index]);
+    return result;
+  });
+  assert.deepEqual(layout,{scrolls:true,overflowing:0,overlapping:0});
   await choose('仅选视频').click();
   assert.equal(await browser.evaluate(element=>element.scrollWidth<=element.clientWidth+1),true);
   await page.locator('#delete-sub-form [type=submit]').click();
