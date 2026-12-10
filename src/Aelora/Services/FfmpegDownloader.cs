@@ -96,7 +96,7 @@ public sealed partial class FfmpegDownloader(StateStore store, HttpGateway http,
                         var label = "从 " + mirror.Site + " 下载 " + Path.GetFileName(new Uri(url).AbsolutePath) + counter;
                         var (final, hash) = await Download(url, archive, label);
                         status = new("running", "正在校验 " + Path.GetFileName(new Uri(url).AbsolutePath) + "…", status.Received, status.Total);
-                        expected ??= ParseChecksum(await http.GetTextAsync(final.AbsoluteUri + ".sha256"))
+                        expected ??= ParseChecksum(await http.GetTextAsync(final.AbsoluteUri + ".sha256", useProxy: false))
                             ?? throw new InvalidDataException(mirror.Site + " 没有提供校验值");
                         if (!expected.Equals(hash, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("校验失败，下载的文件可能已损坏");
                         programs.AddRange(Extract(archive, package.Programs, staging));
@@ -136,13 +136,13 @@ public sealed partial class FfmpegDownloader(StateStore store, HttpGateway http,
         }
     }
 
-    private static string Describe(Exception ex) => ex is OperationCanceledException ? "长时间没有收到数据，请检查网络代理后重试" : ex.Message;
+    private static string Describe(Exception ex) => ex is OperationCanceledException ? "长时间没有收到数据，请检查网络连接或系统代理后重试" : ex.Message;
 
     /// <summary>The download address and SHA256 of the matching asset in a GitHub release.</summary>
     private async Task<(string Url, string Sha256)> GitHubAsset(Mirror mirror)
     {
         using var timeout = new CancellationTokenSource(StallTimeout);
-        return PickAsset(await http.GetTextAsync(mirror.Url, timeout.Token), mirror.Asset!)
+        return PickAsset(await http.GetTextAsync(mirror.Url, timeout.Token, useProxy: false), mirror.Asset!)
             ?? throw new InvalidDataException("GitHub 发布中没有找到带校验值的 " + mirror.Asset);
     }
 
@@ -164,8 +164,8 @@ public sealed partial class FfmpegDownloader(StateStore store, HttpGateway http,
     /// <summary>Downloads to a file, reporting progress; returns the address after redirects (its checksum sits beside it) and the SHA256.</summary>
     private async Task<(Uri Final, string Hash)> Download(string url, string file, string label)
     {
-        // Long downloads through a slow proxy: the stall timer, not the client timeout, decides when to give up.
-        using var client = http.Create(timeoutSeconds: 3600);
+        // Long downloads over a slow connection: the stall timer, not the client timeout, decides when to give up.
+        using var client = http.Create(useProxy: false, timeoutSeconds: 3600);
         using var stall = new CancellationTokenSource(StallTimeout);
         using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, stall.Token);
         response.EnsureSuccessStatusCode();

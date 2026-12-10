@@ -109,7 +109,7 @@
 
 - **Windows / macOS**：最简单的是在设置页点「下载 ffmpeg」（见下文「自动下载」）；也可以安装 ffmpeg 并加入 PATH，或把 `ffmpeg`、`ffprobe` 放在程序目录（或其中的 `ffmpeg` 文件夹）下，或在「设置中心 → 媒体库 → 转码」填写所在位置。macOS 可用 `brew install ffmpeg`。
 - **Docker**：默认镜像不含 ffmpeg，请改用带 ffmpeg 的镜像 `ghcr.io/aiqinxuancai/aelora:latest-ffmpeg`（每个版本另有 `x.y.z-ffmpeg`），见下文「Docker 与显卡」。
-- **自动下载**：在「设置中心 → 媒体库 → 转码」点「下载 ffmpeg」，按本机系统和处理器下载静态版本：Windows 用 [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) 的 release essentials（x64，Windows on Arm 也能运行；优先从 gyan 在 [GitHub](https://github.com/GyanD/codexffmpeg/releases) 上的发布下载，国内通常快得多，GitHub 连不上、长时间没有数据或校验失败时改从 gyan.dev 下载），Linux 与 macOS（x64 / arm64）用 [ffmpeg.martin-riedl.de](https://ffmpeg.martin-riedl.de/) 的静态构建。下载经「网络代理地址」发出，每个压缩包都按公布的 SHA256 校验（GitHub 的文件摘要，或文件旁的 `.sha256`），全部校验通过才替换已有的版本；设置页显示下载进度。文件保存在数据目录的 `ffmpeg` 文件夹（Docker 中是 `/data/ffmpeg`，更新镜像后仍然保留）。「ffmpeg 位置」留空时优先使用下载的版本，其次才是程序目录和 PATH；删除该文件夹即可改回原来的 ffmpeg。下载的静态版本适合 CPU 转码，Docker 中需要 VAAPI 等硬件编码时，仍建议使用带 ffmpeg 的镜像。
+- **自动下载**：在「设置中心 → 媒体库 → 转码」点「下载 ffmpeg」，按本机系统和处理器下载静态版本：Windows 用 [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) 的 release essentials（x64，Windows on Arm 也能运行；优先从 gyan 在 [GitHub](https://github.com/GyanD/codexffmpeg/releases) 上的发布下载，国内通常快得多，GitHub 连不上、长时间没有数据或校验失败时改从 gyan.dev 下载），Linux 与 macOS（x64 / arm64）用 [ffmpeg.martin-riedl.de](https://ffmpeg.martin-riedl.de/) 的静态构建。下载直接连接，不经过「网络代理地址」（仍遵循系统代理），每个压缩包都按公布的 SHA256 校验（GitHub 的文件摘要，或文件旁的 `.sha256`），全部校验通过才替换已有的版本；设置页显示下载进度。文件保存在数据目录的 `ffmpeg` 文件夹（Docker 中是 `/data/ffmpeg`，更新镜像后仍然保留）。「ffmpeg 位置」留空时优先使用下载的版本，其次才是程序目录和 PATH；删除该文件夹即可改回原来的 ffmpeg。下载的静态版本适合 CPU 转码，Docker 中需要 VAAPI 等硬件编码时，仍建议使用带 ffmpeg 的镜像。
 - 设置页的「检测 ffmpeg」会显示版本、所在位置和可用的 H.264 编码器，「测试编码器」用所选编码器转码 2 秒测试画面，用来确认硬件编码是否可用。
 - 「测试硬解」用当前填写的 ffmpeg 位置和 VAAPI 设备实际解码内置样片，可在保存设置前运行。Windows 用 D3D11VA 或 CUDA，Linux 用 VAAPI 或 CUDA，分别显示 H.264 与 HEVC 10-bit 的结果。macOS 用 VideoToolbox 测试 H.264。页面显示当前 FFmpeg 支持的硬解方式的测试耗时或错误信息。
 
@@ -292,7 +292,7 @@ NFO 包含标题、原名、简介、首播 / 上映日期、年份、评分、�
 
 没找到条目或请求失败时，分别在 1 小时、6 小时、1 天后重试；手动「重新获取资料」立即重试。分集标题先按季内集数匹配，再按总集数匹配，兼容字幕组续季接着上一季编号的写法。
 
-海报使用 Bangumi 的 400px 封面或 TMDB 的 w342 海报（约为显示尺寸的两倍，缩小后不会出现锯齿；之前缓存的大图会自动换成这一尺寸），下载时校验文件头，只保存 JPEG、PNG、WebP 和 GIF（不接受可携带脚本的 SVG），单张上限 10 MB。所有请求都经过「网络代理地址」。Bangumi 请求带有本项目的 User-Agent，符合其 API 使用要求。「修正匹配」的搜索结果缩略图由浏览器直接从 Bangumi 加载。Bangumi 条目的常用标签作为类型、「动画制作」作为制作公司；TMDB 另提供背景图（w1280）、类型和制作公司。资料来自 [Bangumi 番组计划](https://bgm.tv) 和 [TMDB](https://www.themoviedb.org)。
+海报使用 Bangumi 的 400px 封面或 TMDB 的 w342 海报（约为显示尺寸的两倍，缩小后不会出现锯齿；之前缓存的大图会自动换成这一尺寸），下载时校验文件头，只保存 JPEG、PNG、WebP 和 GIF（不接受可携带脚本的 SVG），单张上限 10 MB。Bangumi 与 TMDB 的请求直接连接，不经过「网络代理地址」（仍遵循系统代理）。Bangumi 请求带有本项目的 User-Agent，符合其 API 使用要求。「修正匹配」的搜索结果缩略图由浏览器直接从 Bangumi 加载。Bangumi 条目的常用标签作为类型、「动画制作」作为制作公司；TMDB 另提供背景图（w1280）、类型和制作公司。资料来自 [Bangumi 番组计划](https://bgm.tv) 和 [TMDB](https://www.themoviedb.org)。
 
 ## 推送中的播放链接
 

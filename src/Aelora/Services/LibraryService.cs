@@ -452,7 +452,7 @@ public sealed class LibraryService(StateStore store, LibraryStore library, Playb
     private LibraryScrapeAgent Agent(LibrarySeries series)
     {
         var settings = store.Read().Settings;
-        var search = new ResearchSearchTools(settings, () => http.Create(timeoutSeconds: 30));
+        var search = new ResearchSearchTools(settings, () => http.Create(useProxy: false, timeoutSeconds: 30));
         var profile = ai.Profile();
         var movie = series.Category == LibraryCategory.Movie;
         var types = BangumiClient.Types(series.Category);
@@ -707,7 +707,7 @@ public sealed class LibraryService(StateStore store, LibraryStore library, Playb
     {
         try
         {
-            var bytes = untrusted ? await WebFetchService.Shared.DownloadAsync(url, PosterLimit, ct) : await http.GetBytesAsync(url, PosterLimit, ct);
+            var bytes = untrusted ? await WebFetchService.Shared.DownloadAsync(url, PosterLimit, ct) : await http.GetBytesAsync(url, PosterLimit, ct, useProxy: false);
             var extension = ImageExtension(bytes) ?? throw new InvalidDataException("图片不是 JPEG、PNG、WebP 或 GIF");
             var target = Path.Combine(library.PosterDirectory, id + suffix + extension);
             await File.WriteAllBytesAsync(target + ".tmp", bytes, ct);

@@ -1582,6 +1582,20 @@ def main():
 
             assert api('/anime/123?generateAi=false')['review'] == review
             assert api('/anime/123/review', 'POST') == review
+        # The app proxy is for subscriptions and downloads. With it down, RSS fails, while models, notifications,
+        # update checks and Bangumi metadata still connect directly.
+        api('/settings', 'PUT', {**config, 'proxyUrl': f'http://127.0.0.1:{free_port()}',
+                                 'pushKey': 'deer-key', 'pushEndpoint': fixture + '/pushdeer', 'barkKey': 'bark-key', 'barkEndpoint': fixture + '/bark/',
+                                 'library': {**config['library'], 'bangumiApiUrl': fixture + '/bgm'}})
+        api('/subscriptions/preview', 'POST', {'url': fixture + '/feed', 'filter': '', 'isFilterRegex': False}, expected=502)
+        assert api('/ai/test', 'POST')['text'] == '连接成功'
+        assert api('/ai/test-profile', 'POST', config['aiProfiles'][0])['text'] == '连接成功'
+        api('/push/test', 'POST')
+        api('/bark/test', 'POST')
+        checked = api('/update/check', 'POST')
+        assert checked['latest']['version'] == 'v1.0.0' and not checked['error'], checked
+        assert api('/library/search?q=' + parse.quote('Search Show'))[0]['id'] == 9002
+        api('/settings', 'PUT', config)
         config['aiProfiles'] = []
         config['selectedAiId'] = 'removed-model'
         api('/settings', 'PUT', config)

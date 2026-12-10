@@ -165,7 +165,7 @@ public sealed partial class UpdateService(StateStore store, HttpGateway http, De
         await checking.WaitAsync(ct);
         try
         {
-            using var client = http.Create(timeoutSeconds: 20);
+            using var client = http.Create(useProxy: false, timeoutSeconds: 20);
             client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
             var json = await client.GetStringAsync(ReleaseApi, ct);
             latest = ParseRelease(json) ?? throw new InvalidDataException("无法识别最新版本信息");
@@ -232,13 +232,13 @@ public sealed partial class UpdateService(StateStore store, HttpGateway http, De
     private async Task<string> PublishedChecksum(ReleaseInfo release, string fileName)
     {
         var sums = release.Assets.FirstOrDefault(a => a.Name == ChecksumsAsset) ?? throw new InvalidDataException("发行版缺少校验文件");
-        return ChecksumFor(await http.GetTextAsync(sums.Url), fileName) ?? throw new InvalidDataException("校验文件中没有 " + fileName);
+        return ChecksumFor(await http.GetTextAsync(sums.Url, useProxy: false), fileName) ?? throw new InvalidDataException("校验文件中没有 " + fileName);
     }
 
     private async Task<string> Fetch(ReleaseAsset package, string file, string label)
     {
-        // Large packages through a slow proxy: the stall timer, not the client timeout, decides when to give up.
-        using var client = http.Create(timeoutSeconds: 3600);
+        // Large packages over a slow connection: the stall timer, not the client timeout, decides when to give up.
+        using var client = http.Create(useProxy: false, timeoutSeconds: 3600);
         using var stall = new CancellationTokenSource(StallTimeout);
         using var response = await client.GetAsync(package.Url, HttpCompletionOption.ResponseHeadersRead, stall.Token);
         response.EnsureSuccessStatusCode();
@@ -439,8 +439,8 @@ public sealed partial class UpdateService(StateStore store, HttpGateway http, De
     {
         HttpRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests } => "GitHub 接口访问受限，请稍后再试",
         HttpRequestException { StatusCode: HttpStatusCode.NotFound } => "暂无发行版本",
-        HttpRequestException http => "无法连接 GitHub（" + http.Message + "），可在设置中配置网络代理",
-        TaskCanceledException or OperationCanceledException => "连接超时，可在设置中配置网络代理",
+        HttpRequestException http => "无法连接 GitHub（" + http.Message + "），请检查网络连接或系统代理",
+        TaskCanceledException or OperationCanceledException => "连接超时，请检查网络连接或系统代理",
         _ => error.Message
     };
 

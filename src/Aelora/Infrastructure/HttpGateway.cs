@@ -5,6 +5,10 @@ namespace Aelora.Infrastructure;
 
 public sealed class HttpGateway(StateStore store)
 {
+    /// <summary>
+    /// The app proxy (ProxyUrl) is meant for subscriptions, Mikan, anime sources and torrent downloads. AI models, web search,
+    /// notifications, Bangumi / TMDB metadata, updates and ffmpeg pass useProxy: false and connect directly (a system proxy still applies).
+    /// </summary>
     public HttpClient Create(bool useProxy = true, int timeoutSeconds = 40, bool allowRedirect = true, bool useSystemProxy = true)
     {
         var proxy = useProxy ? store.Read().Settings.ProxyUrl : "";
@@ -17,15 +21,16 @@ public sealed class HttpGateway(StateStore store)
 
     private const int TextLimit = 8 * 1024 * 1024;
 
-    public async Task<string> GetTextAsync(string url, CancellationToken ct = default) => Encoding.UTF8.GetString(await GetBytesAsync(url, TextLimit, ct));
+    public async Task<string> GetTextAsync(string url, CancellationToken ct = default, bool useProxy = true) =>
+        Encoding.UTF8.GetString(await GetBytesAsync(url, TextLimit, ct, useProxy: useProxy));
 
     /// <summary>Reads only up to the first occurrence of an ASCII marker (or the whole page if it never appears), for pages whose useful part precedes a large tail.</summary>
     public async Task<string> GetTextUntilAsync(string url, string marker, CancellationToken ct = default) =>
         Encoding.UTF8.GetString(await GetBytesAsync(url, TextLimit, ct, Encoding.ASCII.GetBytes(marker)));
 
-    public async Task<byte[]> GetBytesAsync(string url, int limit, CancellationToken ct = default, byte[]? stopAt = null)
+    public async Task<byte[]> GetBytesAsync(string url, int limit, CancellationToken ct = default, byte[]? stopAt = null, bool useProxy = true)
     {
-        using var client = Create();
+        using var client = Create(useProxy);
         using var response = await client.GetAsync(Validation.HttpUrl(url), HttpCompletionOption.ResponseHeadersRead, ct);
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync(ct);

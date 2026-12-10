@@ -70,7 +70,9 @@ public sealed class AiService(StateStore store, HttpGateway http)
                 break;
         }
         request.Content = JsonContent.Create(Body(profile.Protocol, profile.ModelName, prompt, instruction, images ?? []));
-        using var client = http.Create(timeoutSeconds: 180);
+        // Model APIs connect directly: the app proxy is meant for subscriptions, anime sources and torrent downloads.
+        // A system proxy (HTTP(S)_PROXY or the OS setting) still applies.
+        using var client = http.Create(useProxy: false, timeoutSeconds: 180);
         using var response = await client.SendAsync(request, ct);
         if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"AI 服务返回 HTTP {(int)response.StatusCode}，请检查接口、模型和密钥");
         var json = await response.Content.ReadFromJsonAsync<JsonNode>(ct) ?? throw new InvalidDataException("AI 返回为空");
@@ -108,7 +110,7 @@ public sealed class AiService(StateStore store, HttpGateway http)
             Progress("开始调查与评析");
             var settings = store.Read().Settings;
             var profile = settings.AiProfiles.FirstOrDefault(x => x.Id == settings.SelectedAiId) ?? settings.AiProfiles.FirstOrDefault();
-            var search = new ResearchSearchTools(settings, () => http.Create(timeoutSeconds: 25));
+            var search = new ResearchSearchTools(settings, () => http.Create(useProxy: false, timeoutSeconds: 25));
             var agent = new AnimeReviewAgent((prompt, instruction, token) => SendProfile(profile, prompt, instruction, token),
                 search.Providers.Count > 0 ? search.Search : null, search.Providers,
                 (url, token) => WebFetchService.Shared.FetchAsync(url, 10000, token));

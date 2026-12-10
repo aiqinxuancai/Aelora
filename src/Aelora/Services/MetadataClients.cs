@@ -118,7 +118,7 @@ public sealed class BangumiClient(StateStore store, HttpGateway http)
 
     private HttpClient Client()
     {
-        var client = http.Create();
+        var client = http.Create(useProxy: false);
         client.DefaultRequestHeaders.UserAgent.Clear();
         client.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
         return client;
@@ -195,7 +195,7 @@ public sealed class TmdbClient(StateStore store, HttpGateway http)
     /// <summary>Simplified Chinese details; the key travels in the query string and never appears in errors.</summary>
     private async Task<JsonNode?> Get(string path, CancellationToken ct)
     {
-        try { return JsonNode.Parse(await http.GetTextAsync(Root + path + (path.Contains('?') ? "&" : "?") + "language=zh-CN&api_key=" + Uri.EscapeDataString(Key.Trim()), ct)); }
+        try { return JsonNode.Parse(await http.GetTextAsync(Root + path + (path.Contains('?') ? "&" : "?") + "language=zh-CN&api_key=" + Uri.EscapeDataString(Key.Trim()), ct, useProxy: false)); }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) { throw new FileNotFoundException("TMDB 条目不存在"); }
         catch (HttpRequestException ex) { throw new HttpRequestException("TMDB 请求失败" + (ex.StatusCode is { } code ? "：HTTP " + (int)code : ""), null, ex.StatusCode); }
     }

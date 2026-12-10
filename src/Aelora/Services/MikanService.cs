@@ -206,7 +206,7 @@ public sealed class MikanService(StateStore store, HttpGateway http, IMemoryCach
     {
         var key = store.Read().Settings.TmdbApiKey;
         var url = "https://api.themoviedb.org/3/search/tv?language=zh-CN&query=" + Uri.EscapeDataString(title) + "&api_key=" + Uri.EscapeDataString(key);
-        var json = JsonNode.Parse(await http.GetTextAsync(url, ct));
+        var json = JsonNode.Parse(await http.GetTextAsync(url, ct, useProxy: false));
         var result = json?["results"]?.AsArray().FirstOrDefault();
         if (result == null) return null;
         return new(result["id"]!.GetValue<int>(), result["name"]?.ToString() ?? title, result["overview"]?.ToString() ?? "", result["vote_average"]?.GetValue<double>() ?? 0,

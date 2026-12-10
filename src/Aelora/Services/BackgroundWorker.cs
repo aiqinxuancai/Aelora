@@ -124,7 +124,7 @@ public sealed class BackgroundWorker(StateStore store, SubscriptionService subsc
     {
         var settings = store.Read().Settings;
         if (string.IsNullOrWhiteSpace(settings.PushKey)) throw new ArgumentException("请设置 PushDeer Key");
-        using var client = http.Create();
+        using var client = http.Create(useProxy: false);
         using var response = await client.PostAsync(Validation.HttpUrl(settings.PushEndpoint), new FormUrlEncodedContent(new Dictionary<string, string> { ["pushkey"] = settings.PushKey, ["text"] = title, ["desp"] = description, ["type"] = "text" }), ct);
         response.EnsureSuccessStatusCode();
         var body = await response.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonNode>(ct);
@@ -160,7 +160,7 @@ public sealed class BackgroundWorker(StateStore store, SubscriptionService subsc
         var endpoint = new UriBuilder(Validation.HttpUrl(settings.BarkEndpoint.Trim()));
         endpoint.Path = endpoint.Path.TrimEnd('/');
         if (!endpoint.Path.EndsWith("/push", StringComparison.OrdinalIgnoreCase)) endpoint.Path += "/push";
-        using var client = http.Create();
+        using var client = http.Create(useProxy: false);
         var message = new Dictionary<string, string> { ["device_key"] = settings.BarkKey.Trim(), ["title"] = title, ["body"] = description, ["group"] = "Aelora" };
         if (url != null) message["url"] = url;
         using var response = await client.PostAsJsonAsync(endpoint.Uri, message, ct);
