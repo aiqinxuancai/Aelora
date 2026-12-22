@@ -25,7 +25,7 @@ public sealed class NfoWriter(StateStore store, LibraryStore library, ILogger<Nf
     /// <summary>Writes one work soon, in the background (after its match changed).</summary>
     public void Request(string id)
     {
-        if (!store.Read().Settings.Library.WriteNfo) return;
+        if (!store.Query(s => s.Settings.Library.WriteNfo)) return;
         requested[id] = 0;
         _ = Task.Run(async () =>
         {
@@ -39,7 +39,7 @@ public sealed class NfoWriter(StateStore store, LibraryStore library, ILogger<Nf
     /// <summary>Matched works whose metadata or episodes changed since their files were last written.</summary>
     public async Task Sync(CancellationToken ct)
     {
-        if (!store.Read().Settings.Library.WriteNfo) return;
+        if (!store.Query(s => s.Settings.Library.WriteNfo)) return;
         var due = library.Read().Series.Where(s => s is { Status: LibraryMetadataStatus.Matched, Metadata: not null }
             && (s.NfoWrittenAt is not { } written || written < s.Metadata!.UpdatedAt || written < s.UpdatedAt)).Select(s => s.Id).ToList();
         await gate.WaitAsync(ct);
@@ -49,7 +49,7 @@ public sealed class NfoWriter(StateStore store, LibraryStore library, ILogger<Nf
 
     public void Write(string id)
     {
-        var settings = store.Read().Settings;
+        var settings = store.Query(s => s.Settings);
         var state = library.Read();
         if (state.Series.FirstOrDefault(s => s.Id == id) is not { Status: LibraryMetadataStatus.Matched, Metadata: not null } series) return;
         var folders = LibraryFolders.Resolve(settings.Library, settings.DownloadDirectory);
@@ -60,7 +60,7 @@ public sealed class NfoWriter(StateStore store, LibraryStore library, ILogger<Nf
             try { if (Apply(output)) written++; }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { errors.Add(output.Path + "：" + ex.Message); }
         }
-        if (errors.Count > 0 && series.NfoWrittenAt == null) store.Log("无法写入《" + LibraryService.DisplayTitle(series) + "》的 NFO 或图片（目录可能是只读的）", "warning", string.Join("\n", errors.Take(5)));
+        if (errors.Count > 0 && series.NfoWrittenAt == null) store.Log("无法写入《" + LibraryViews.DisplayTitle(series) + "》的 NFO 或图片（目录可能是只读的）", "warning", string.Join("\n", errors.Take(5)));
         var now = DateTimeOffset.UtcNow;
         library.Update(l => { if (l.Series.FirstOrDefault(s => s.Id == id) is { } s) s.NfoWrittenAt = now; });
         if (written > 0) logger.LogInformation("已写入 {Count} 个 NFO / 图片文件：{Title}", written, series.Title);
@@ -165,7 +165,7 @@ public sealed class NfoWriter(StateStore store, LibraryStore library, ILogger<Nf
 
     private static IEnumerable<XElement> Common(LibrarySeries series, LibraryMetadata meta)
     {
-        var title = LibraryService.DisplayTitle(series);
+        var title = LibraryViews.DisplayTitle(series);
         yield return new("title", title);
         if (meta.Name.Length > 0 && meta.Name != title) yield return new("originaltitle", meta.Name);
         if (meta.Summary.Length > 0) yield return new("plot", meta.Summary);
@@ -200,12 +200,12 @@ public sealed class NfoWriter(StateStore store, LibraryStore library, ILogger<Nf
 
     public static XElement Episode(LibrarySeries series, LibraryMetadata meta, LibraryEpisode episode, int season)
     {
-        var info = LibraryService.EpisodeInfo(meta, episode);
+        var info = LibraryViews.EpisodeInfo(meta, episode);
         var number = (int)episode.Number!.Value;
         var title = info == null ? "" : info.NameCn.Length > 0 ? info.NameCn : info.Name;
         return new("episodedetails",
             new XElement("title", title.Length > 0 ? title : episode.Kind == LibraryEpisodeKind.Special ? $"特别篇 {number}" : $"第 {number} 集"),
-            new XElement("showtitle", LibraryService.DisplayTitle(series)), new XElement("season", season), new XElement("episode", number),
+            new XElement("showtitle", LibraryViews.DisplayTitle(series)), new XElement("season", season), new XElement("episode", number),
             info is { AirDate.Length: 10 } ? new XElement("aired", info.AirDate) : null,
             info is { Summary.Length: > 0 } ? new XElement("plot", info.Summary) : null);
     }

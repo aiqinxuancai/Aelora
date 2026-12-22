@@ -12,23 +12,18 @@ public sealed class SubscriptionFiles(StateStore store, AriaRpc rpc, Subscriptio
     private static readonly StringComparer PathComparer = LibraryFolders.PathComparer;
     private sealed record Found(List<LocalSubscriptionFile> Files, List<string> Controls, List<string> Gids, List<string> Roots);
 
-    public async Task<object> List(string id, CancellationToken ct)
+    public async Task<SubscriptionFilesView> List(string id, CancellationToken ct)
     {
         var state = store.Read();
         var subscription = state.Subscriptions.FirstOrDefault(s => s.Id == id) ?? throw new FileNotFoundException("订阅不存在");
-        if (subscription.NodeId != "local") return new { local = false, files = Array.Empty<object>(), totalSize = 0L };
+        if (subscription.NodeId != "local") return new(false, [], 0);
         var found = await Collect(subscription, state.Settings, state.LocalSubscriptionDownloads, ct);
         var root = found.Roots[0];
-        return new
-        {
-            local = true,
-            files = found.Files.Select(f => new { path = Display(root, f.Path), size = f.Size }),
-            totalSize = found.Files.Sum(f => f.Size),
-        };
+        return new(true, found.Files.Select(f => new SubscriptionFileView(Display(root, f.Path), f.Size)), found.Files.Sum(f => f.Size));
     }
 
     /// <summary>Removes the subscription and selected files. With <paramref name="deleteFiles"/>, its tasks and recorded files are removed too.</summary>
-    public async Task<object> Delete(string id, bool deleteFiles, string? selectedRoot, IReadOnlyList<LocalSubscriptionFile> selection, CancellationToken ct)
+    public async Task<SubscriptionDeleteResult> Delete(string id, bool deleteFiles, string? selectedRoot, IReadOnlyList<LocalSubscriptionFile> selection, CancellationToken ct)
     {
         // Validate selected paths before removing the subscription. Removing it prevents further scheduled downloads.
         var (subscription, settings, recorded, selected) = store.Update(s =>
@@ -40,7 +35,7 @@ public sealed class SubscriptionFiles(StateStore store, AriaRpc rpc, Subscriptio
             s.LocalSubscriptionDownloads = recorded.Where(p => p.Value.SubscriptionId != id).ToDictionary();
             return (subscription, s.Settings, recorded, selected);
         });
-        if (subscription == null || (!deleteFiles && selected.Count == 0) || subscription.NodeId != "local") return new { deleted = 0, failed = Array.Empty<string>() };
+        if (subscription == null || (!deleteFiles && selected.Count == 0) || subscription.NodeId != "local") return new(0, []);
 
         var found = deleteFiles ? await Collect(subscription, settings, recorded, ct) : new Found([], [], [], downloads.Roots(settings, subscription));
         // Stop the tasks so aria2 neither holds the files open nor writes them again, then clear them from the list.
@@ -80,7 +75,7 @@ public sealed class SubscriptionFiles(StateStore store, AriaRpc rpc, Subscriptio
         RemoveEmptyFolders(deletedPaths.Concat(found.Controls), found.Roots);
         store.Log($"已删除订阅 {subscription.Name} 及 {deleted} 个本地文件", failed.Count > 0 ? "warning" : "info", failed.Count > 0 ? "未能删除：\n" + string.Join("\n", failed) : null);
         libraryService.RequestScan();
-        return new { deleted, failed };
+        return new(deleted, failed);
     }
 
     private async Task<Found> Collect(Subscription subscription, WebSettings settings, Dictionary<string, LocalSubscriptionDownload> recorded, CancellationToken ct)
@@ -184,3 +179,8 @@ public sealed class SubscriptionFiles(StateStore store, AriaRpc rpc, Subscriptio
         }
     }
 }
+
+/// <summary>The files a subscription downloaded to this server; for a remote node, Local is false and the list empty.</summary>
+public sealed record SubscriptionFilesView(bool Local, IEnumerable<SubscriptionFileView> Files, long TotalSize);
+public sealed record SubscriptionFileView(string Path, long Size);
+public sealed record SubscriptionDeleteResult(int Deleted, IReadOnlyList<string> Failed);

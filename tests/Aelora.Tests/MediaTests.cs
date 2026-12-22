@@ -24,10 +24,9 @@ static class MediaTests
          "format":{"format_name":"matroska,webm","duration":"1420.5","bit_rate":"4800000"}}
         """;
 
-    public static int Run()
+    public static void Run()
     {
-        var count = 0;
-        void Test(string name, Action action) { action(); count++; Console.WriteLine("PASS " + name); }
+        void Test(string name, Action action) => TestRunner.Test(name, action);
 
         Test("ffprobe details: cover art skipped, codecs, bit depth, tracks, subtitle kinds and fonts", () =>
         {
@@ -134,6 +133,5 @@ static class MediaTests
             Throws<ArgumentException>(() => Validation.Transcoding(new LibrarySettings { VaapiDevice = "/dev/../etc/passwd" }));
             Throws<ArgumentException>(() => Validation.Transcoding(new LibrarySettings { FfmpegPath = "a\nb" }));
         });
-        return count;
     }
 }

@@ -1,4 +1,4 @@
-# 桌面运行与发布
+# 桌面集成
 
 Windows 和 macOS 在 HTTP 服务监听成功后打开默认浏览器，登录自启时在后台静默运行。使用实际绑定的端口，通配绑定转换为 localhost。端口被占用时依次增加 1，最多尝试 100 个端口：启动前先检查回环地址（127.0.0.1 与 ::1）上是否已有程序占用该端口，只监听 127.0.0.1 的程序（例如 Burp Suite 的代理）也会被识别，避免 localhost 打开的是别的程序；Windows 为 Hyper-V / WSL 保留的端口同样跳过；仍然绑定失败时再换下一个端口重试。端口不会被记住，下次启动重新从 8080 开始。显式配置 `Kestrel:Endpoints` 时使用配置指定的端口。
 
@@ -34,21 +34,3 @@ Windows 和 macOS 在 HTTP 服务监听成功后打开默认浏览器，登录�
 关闭浏览器后服务继续运行。移动程序或数据目录后，应关闭再开启自启，并重新创建使用旧路径的快捷方式。macOS 系统可能要求允许后台项目。升级前先退出服务，具体路径见 [部署与配置](DEPLOYMENT.md#windows--macos-发行包)。
 
 Docker 不打开浏览器，也不显示桌面选项与托盘，相关 API 同时拒绝操作。其他无桌面部署可设置 `AELORA_DESKTOP=false`。目前仅 Windows、macOS 支持桌面集成。
-
-## 发布方式
-
-在 Windows .NET 10 下实际尝试 Native AOT 编译，出现 JSON 反射及 Aliyun OSS SDK AOT/裁剪警告。产物启动时在 `StateStore.Clone` 抛出 `Reflection-based serialization has been disabled for this application`，当前代码不能直接可靠地 AOT 发布。
-
-桌面 Release 改用 `Properties/PublishProfiles/Desktop.pubxml`：自包含单文件、不裁剪、不开启 AOT，运行无需另装 .NET；Windows 目标同时设为 `WinExe`（无控制台黑框）并嵌入多尺寸应用图标。原生运行时依赖由单文件自动解压。`wwwroot`、配置文件、aria2 及其动态库和许可证仍随压缩包提供，因此“单文件”指 Web 主程序，不是整个下载器只有一个文件。
-
-```sh
-dotnet publish src/Aelora -c Release -r win-x64 -p:PublishProfile=Desktop -o artifacts/publish
-```
-
-macOS 使用 `osx-x64` 或 `osx-arm64`，并以 `-p:IncludeNativeLibrariesForSelfExtract=false` 发布 DMG 的主程序。Docker 使用常规框架依赖发布。
-
-Release 对各平台的发布产物运行接口、下载和端口冲突测试。`tests/desktop_startup.py` 连续占用两个端口，验证最终地址、静态文件、单实例防多开及关闭桌面功能时的 API 拒绝行为。桌面 UI 测试模拟系统操作，不修改测试机器的自启和桌面。
-
-macOS 打包时先运行 `scripts/bundle-macos.py` 准备平铺发布目录中的 `aria2/`，再由 `scripts/bundle-macos-app.py` 生成签名后的应用和 DMG。启用 Developer ID 签名和公证需要同时配置 GitHub Actions Secrets：`MACOS_CERT_P12`（Base64 的证书和私钥）、`MACOS_CERT_PASSWORD`、`APPLE_TEAM_ID`、`APPLE_NOTARY_KEY`（Base64 的 `.p8`）、`APPLE_NOTARY_KEY_ID` 和 `APPLE_NOTARY_ISSUER_ID`。全部留空时使用 ad-hoc 签名。
-
-`tests/macos_app.py <app> <dmg>` 挂载镜像并验证签名、从临时安装位置启动、下载、退出和会话恢复。存在 Aqua 登录会话时同时检查 LaunchServices 和菜单栏状态。

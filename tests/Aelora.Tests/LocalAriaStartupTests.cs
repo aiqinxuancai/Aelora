@@ -55,66 +55,68 @@ internal static class LocalAriaStartupTests
         }
     }
 
-    public static async Task<int> Run()
+    public static async Task Run()
     {
         foreach (var mode in new[] { "delay", "exit", "cancel", "timeout" })
+            await TestRunner.TestAsync("local aria2 startup: " + mode, () => RunMode(mode));
+    }
+
+    /// <summary>Starts the local engine service against this program acting as aria2 in the given mode.</summary>
+    private static async Task RunMode(string mode)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "aelora-startup-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
         {
-            var directory = Path.Combine(Path.GetTempPath(), "aelora-startup-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(directory);
+            File.WriteAllText(Path.Combine(directory, "startup-test-mode"), mode);
+            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["AELORA_DATA_DIR"] = directory,
+                ["AELORA_LOCAL_ENABLED"] = "true"
+            }).Build();
+            var store = new StateStore(config);
+            using var reservation = new TcpListener(IPAddress.Loopback, 0);
+            reservation.Start();
+            var port = ((IPEndPoint)reservation.LocalEndpoint).Port;
+            reservation.Stop();
+            store.Update(s =>
+            {
+                s.Settings.LocalRpcPort = port;
+                s.Settings.Aria2Executable = Path.Combine(AppContext.BaseDirectory,
+                    "Aelora.Tests" + (OperatingSystem.IsWindows() ? ".exe" : ""));
+            });
+            var downloads = new SubscriptionDownloads(store, new AriaRpc(store, new HttpGateway(store)));
+            var startupLog = new List<string>();
+            using var service = new LocalAriaService(store, new CapturingLogger(startupLog.Add), downloads);
+            using var cancellation = new CancellationTokenSource();
+            if (mode == "cancel") cancellation.CancelAfter(500);
+            var timer = Stopwatch.StartNew();
             try
             {
-                File.WriteAllText(Path.Combine(directory, "startup-test-mode"), mode);
-                var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-                {
-                    ["AELORA_DATA_DIR"] = directory,
-                    ["AELORA_LOCAL_ENABLED"] = "true"
-                }).Build();
-                var store = new StateStore(config);
-                using var reservation = new TcpListener(IPAddress.Loopback, 0);
-                reservation.Start();
-                var port = ((IPEndPoint)reservation.LocalEndpoint).Port;
-                reservation.Stop();
-                store.Update(s =>
-                {
-                    s.Settings.LocalRpcPort = port;
-                    s.Settings.Aria2Executable = Path.Combine(AppContext.BaseDirectory,
-                        "Aelora.Tests" + (OperatingSystem.IsWindows() ? ".exe" : ""));
-                });
-                var downloads = new SubscriptionDownloads(store, new AriaRpc(store, new HttpGateway(store)));
-                var startupLog = new List<string>();
-                using var service = new LocalAriaService(store, new CapturingLogger(startupLog.Add), downloads);
-                using var cancellation = new CancellationTokenSource();
-                if (mode == "cancel") cancellation.CancelAfter(500);
-                var timer = Stopwatch.StartNew();
-                try
-                {
-                    await service.StartAsync(cancellation.Token);
-                    if (mode == "cancel") throw new Exception("Startup must propagate cancellation");
-                }
-                catch (OperationCanceledException) when (mode == "cancel") { }
-                if (mode == "delay")
-                {
-                    if (!service.Running || service.Error != null || service.AppliedStartupOptions == null)
-                        throw new Exception("Delayed engine failed: " + service.Error + "\n" + string.Join("\n", startupLog));
-                    var rpc = new AriaRpc(store, new HttpGateway(store));
-                    var version = await rpc.Call("getVersion", nodeId: "local");
-                    if (version["version"]?.ToString() != "startup-fixture" || timer.ElapsedMilliseconds < 1200)
-                        throw new Exception("Startup returned before RPC was ready");
-                    await service.StopAsync(CancellationToken.None);
-                }
-                else
-                {
-                    if (service.Running || service.AppliedStartupOptions != null)
-                        throw new Exception("Failed startup left an active process or applied settings");
-                    if (mode == "exit" && service.Error?.Contains("23") != true)
-                        throw new Exception("Early exit must report its exit code: " + service.Error);
-                    if (mode == "timeout" && (service.Error?.Contains("15 秒") != true || timer.Elapsed.TotalSeconds > 25))
-                        throw new Exception("Unresponsive engine must time out: " + service.Error);
-                }
-                Console.WriteLine("PASS local aria2 startup: " + mode);
+                await service.StartAsync(cancellation.Token);
+                if (mode == "cancel") throw new Exception("Startup must propagate cancellation");
             }
-            finally { Directory.Delete(directory, true); }
+            catch (OperationCanceledException) when (mode == "cancel") { }
+            if (mode == "delay")
+            {
+                if (!service.Running || service.Error != null || service.AppliedStartupOptions == null)
+                    throw new Exception("Delayed engine failed: " + service.Error + "\n" + string.Join("\n", startupLog));
+                var rpc = new AriaRpc(store, new HttpGateway(store));
+                var version = await rpc.Call("getVersion", nodeId: "local");
+                if (version["version"]?.ToString() != "startup-fixture" || timer.ElapsedMilliseconds < 1200)
+                    throw new Exception("Startup returned before RPC was ready");
+                await service.StopAsync(CancellationToken.None);
+            }
+            else
+            {
+                if (service.Running || service.AppliedStartupOptions != null)
+                    throw new Exception("Failed startup left an active process or applied settings");
+                if (mode == "exit" && service.Error?.Contains("23") != true)
+                    throw new Exception("Early exit must report its exit code: " + service.Error);
+                if (mode == "timeout" && (service.Error?.Contains("15 秒") != true || timer.Elapsed.TotalSeconds > 25))
+                    throw new Exception("Unresponsive engine must time out: " + service.Error);
+            }
         }
-        return 4;
+        finally { Directory.Delete(directory, true); }
     }
 }

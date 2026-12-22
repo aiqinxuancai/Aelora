@@ -40,7 +40,7 @@ public sealed class OnlineDanmaku(StateStore store, LibraryStore library, Dandan
 
     public async Task<string> Fetch(LibraryEpisode episode, string file, CancellationToken ct)
     {
-        var settings = store.Read().Settings.Library;
+        var settings = store.Query(s => s.Settings.Library);
         if (!Configured(settings)) throw new FileNotFoundException("在线弹幕尚未启用");
         var server = Server(settings.DanmakuServer);
         var token = settings.DanmakuToken;

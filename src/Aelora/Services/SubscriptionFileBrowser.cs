@@ -16,7 +16,7 @@ public sealed class SubscriptionFileBrowser(StateStore store, SubscriptionDownlo
         "desktop.log", "desktop-error.log", InstanceLock.LockFileName, InstanceLock.InfoFileName
     };
 
-    public object Browse(string id, string? directory, CancellationToken ct)
+    public BrowseView Browse(string id, string? directory, CancellationToken ct)
     {
         var state = store.Read();
         var subscription = state.Subscriptions.FirstOrDefault(s => s.Id == id) ?? throw new FileNotFoundException("订阅不存在");
@@ -43,16 +43,14 @@ public sealed class SubscriptionFileBrowser(StateStore store, SubscriptionDownlo
         }
 
         var parent = Path.GetDirectoryName(folder);
-        return new
-        {
+        return new(
             root,
-            directory = folder,
-            parent = !PathComparer.Equals(root, folder) && parent != null ? Relative(root, parent) : null,
-            folders = folders.OrderByDescending(d => d.MatchesHistory).ThenBy(d => d.Name, PathComparer)
-                .Select(d => new { d.Name, d.Path, d.MatchesHistory }),
-            files = files.OrderByDescending(f => f.MatchesHistory).ThenBy(f => f.Name, PathComparer)
-                .Select(f => new { f.Name, f.File.Path, f.File.Size, f.File.LastWriteTimeUtc, f.MatchesHistory, kind = FileKind(f.Name) })
-        };
+            folder,
+            !PathComparer.Equals(root, folder) && parent != null ? Relative(root, parent) : null,
+            folders.OrderByDescending(d => d.MatchesHistory).ThenBy(d => d.Name, PathComparer)
+                .Select(d => new BrowseFolder(d.Name, d.Path, d.MatchesHistory)),
+            files.OrderByDescending(f => f.MatchesHistory).ThenBy(f => f.Name, PathComparer)
+                .Select(f => new BrowseFile(f.Name, f.File.Path, f.File.Size, f.File.LastWriteTimeUtc, f.MatchesHistory, FileKind(f.Name))));
     }
 
     internal List<LocalSubscriptionFile> ValidateSelection(AppState state, Subscription subscription, string? listedRoot, IReadOnlyList<LocalSubscriptionFile> selection)
@@ -154,3 +152,8 @@ public sealed class SubscriptionFileBrowser(StateStore store, SubscriptionDownlo
         return names;
     }
 }
+
+/// <summary>One folder of a subscription's download directory, for choosing old files to delete; paths are relative to Root.</summary>
+public sealed record BrowseView(string Root, string Directory, string? Parent, IEnumerable<BrowseFolder> Folders, IEnumerable<BrowseFile> Files);
+public sealed record BrowseFolder(string Name, string Path, bool MatchesHistory);
+public sealed record BrowseFile(string Name, string Path, long Size, DateTime LastWriteTimeUtc, bool MatchesHistory, string Kind);

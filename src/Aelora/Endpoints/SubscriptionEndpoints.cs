@@ -14,8 +14,8 @@ public static class SubscriptionEndpoints
         {
             // Posters to try in order: the Mikan bangumi's, then the media library's for works it matched from this subscription.
             var libraryPosters = library.Read().Series.Where(s => s.SubscriptionId != null && s.Metadata is { PosterFile.Length: > 0 })
-                .GroupBy(s => s.SubscriptionId!).ToDictionary(g => g.Key, g => LibraryService.PosterUrl(g.First()));
-            return store.Read().Subscriptions.Select(s =>
+                .GroupBy(s => s.SubscriptionId!).ToDictionary(g => g.Key, g => LibraryViews.PosterUrl(g.First()));
+            return store.Query(s => s.Subscriptions).Select(s =>
             {
                 var item = JsonSerializer.SerializeToNode(s, StateStore.Json)!.AsObject();
                 item["posters"] = new JsonArray(new[] { s.MikanId == null ? null : $"/api/anime/{s.MikanId}/poster", libraryPosters.GetValueOrDefault(s.Id) }

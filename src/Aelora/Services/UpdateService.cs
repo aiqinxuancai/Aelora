@@ -35,6 +35,13 @@ public sealed partial class UpdateService(StateStore store, HttpGateway http, De
     public sealed record ReleaseInfo(AppVersion Version, string Tag, string Page, DateTimeOffset? Published, string Notes, IReadOnlyList<ReleaseAsset> Assets);
     /// <summary>State is idle, downloading, ready, installing or failed.</summary>
     public sealed record DownloadState(string State, string Message, long Received = 0, long? Total = null);
+    /// <summary>What the version panel shows. Instance changes on every start, so a page can tell that an update restarted the server.</summary>
+    public sealed record UpdateStatus(string Current, bool Development, string Instance, string Mode, DateTimeOffset? CheckedAt, string? Error,
+        LatestRelease? Latest, bool HasUpdate, bool CanInstall, string? InstallBlocker, PackageInfo? Package, bool AutoDownload, DownloadState Download,
+        string ReleasesUrl, DockerUpdate? Docker);
+    public sealed record LatestRelease(string Version, string Page, DateTimeOffset? Published, string Notes);
+    public sealed record PackageInfo(string Name, long Size);
+    public sealed record DockerUpdate(string Image, string Command);
     private sealed record StagedUpdate(string Tag, string Helper, string Payload);
 
     private readonly object gate = new();
@@ -65,31 +72,29 @@ public sealed partial class UpdateService(StateStore store, HttpGateway http, De
 
     public bool HasUpdate => latest is { } release && !AppVersion.Current.IsDevelopment && AppVersion.Current.IsOlderThan(release.Version);
 
-    public object Status()
+    public UpdateStatus Status()
     {
         var release = latest;
         var current = AppVersion.Current;
         var blocker = InstallBlocker();
         var package = release is null ? null : PickPackage(release);
         var state = download;
-        return new
-        {
-            current = current.Display,
-            development = current.IsDevelopment,
-            instance = InstanceId,
-            mode = Mode,
+        return new(
+            current.Display,
+            current.IsDevelopment,
+            InstanceId,
+            Mode,
             checkedAt,
-            error = checkError,
-            latest = release is null ? null : new { version = "v" + release.Version.Text, page = release.Page, published = release.Published, notes = release.Notes },
-            hasUpdate = HasUpdate,
-            canInstall = blocker is null,
-            installBlocker = blocker,
-            package = package is null ? null : new { name = package.Name, size = package.Size },
-            autoDownload = store.Read().Settings.AutoDownloadUpdates,
-            download = new { state = state.State, message = state.Message, received = state.Received, total = state.Total },
-            releasesUrl = release?.Page ?? ReleasesPage,
-            docker = Mode == "docker" ? new { image = DockerImage, command = "docker compose pull && docker compose up -d" } : null
-        };
+            checkError,
+            release is null ? null : new("v" + release.Version.Text, release.Page, release.Published, release.Notes),
+            HasUpdate,
+            blocker is null,
+            blocker,
+            package is null ? null : new(package.Name, package.Size),
+            store.Query(s => s.Settings.AutoDownloadUpdates),
+            state,
+            release?.Page ?? ReleasesPage,
+            Mode == "docker" ? new(DockerImage, "docker compose pull && docker compose up -d") : null);
     }
 
     /// <summary>Why this installation cannot replace itself, or null when it can.</summary>
@@ -159,7 +164,7 @@ public sealed partial class UpdateService(StateStore store, HttpGateway http, De
 
     private static string? ParseSha256(string value) => Sha256().Match(value) is { Success: true } match ? match.Value.ToUpperInvariant() : null;
 
-    public async Task<object> Check(bool manual, CancellationToken ct)
+    public async Task<UpdateStatus> Check(bool manual, CancellationToken ct)
     {
         if (manual && checkedAt is { } last && DateTimeOffset.UtcNow - last < ManualCheckSpacing) return Status();
         await checking.WaitAsync(ct);
@@ -181,7 +186,7 @@ public sealed partial class UpdateService(StateStore store, HttpGateway http, De
             checkedAt = DateTimeOffset.UtcNow;
             checking.Release();
         }
-        if (HasUpdate && store.Read().Settings.AutoDownloadUpdates && InstallBlocker() is null && download.State is "idle" or "failed")
+        if (HasUpdate && store.Query(s => s.Settings.AutoDownloadUpdates) && InstallBlocker() is null && download.State is "idle" or "failed")
         {
             try { StartDownload(); }
             catch (ArgumentException) { }
@@ -189,7 +194,7 @@ public sealed partial class UpdateService(StateStore store, HttpGateway http, De
         return Status();
     }
 
-    public object StartDownload()
+    public UpdateStatus StartDownload()
     {
         lock (gate)
         {
@@ -306,7 +311,7 @@ public sealed partial class UpdateService(StateStore store, HttpGateway http, De
     }
 
     /// <summary>Starts the new version's installer, then stops this process so it can replace the program files.</summary>
-    public async Task<object> Install()
+    public async Task<UpdateStatus> Install()
     {
         StagedUpdate update;
         lock (gate)

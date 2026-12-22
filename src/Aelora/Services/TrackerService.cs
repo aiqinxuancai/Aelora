@@ -20,12 +20,12 @@ public sealed class TrackerService(StateStore store, HttpGateway http, AriaRpc r
         return result;
     }
 
-    public async Task<object> Update(CancellationToken ct)
+    public async Task<TrackerUpdateResult> Update(CancellationToken ct)
     {
         await gate.WaitAsync(ct);
         try
         {
-            var settings = store.Read().Settings;
+            var settings = store.Query(s => s.Settings);
             if (!settings.TrackerAutoUpdate) throw new ArgumentException("请先启用公共 Tracker 自动更新并保存设置");
             store.Update(s => s.Trackers.LastAttempt = DateTimeOffset.UtcNow);
             var urls = new List<string>();
@@ -56,10 +56,11 @@ public sealed class TrackerService(StateStore store, HttpGateway http, AriaRpc r
             var applied = false;
             if (local.Running)
             {
-                await rpc.Call("changeGlobalOption", [new Dictionary<string, string> { ["bt-tracker"] = LocalAriaOptions.Trackers(store.Read()) }], "local", ct);
+                await rpc.Call("changeGlobalOption", [new Dictionary<string, string> { ["bt-tracker"] = store.Query(LocalAriaOptions.Trackers) }], "local", ct);
                 applied = true;
             }
-            return new { count = store.Read().Trackers.Urls.Count, applied, warning = store.Read().Trackers.Error };
+            var (count, warning) = store.Query(s => (s.Trackers.Urls.Count, s.Trackers.Error));
+            return new(count, applied, warning);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -74,9 +75,8 @@ public sealed class TrackerService(StateStore store, HttpGateway http, AriaRpc r
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
         do
         {
-            var state = store.Read();
-            if (state.Settings.LocalEnabled && state.Settings.TrackerAutoUpdate &&
-                (state.Trackers.LastAttempt == null || DateTimeOffset.UtcNow - state.Trackers.LastAttempt >= TimeSpan.FromHours(state.Trackers.Error == null ? state.Settings.TrackerUpdateHours : 1)))
+            if (store.Query(state => state.Settings.LocalEnabled && state.Settings.TrackerAutoUpdate &&
+                (state.Trackers.LastAttempt == null || DateTimeOffset.UtcNow - state.Trackers.LastAttempt >= TimeSpan.FromHours(state.Trackers.Error == null ? state.Settings.TrackerUpdateHours : 1))))
             {
                 try { await Update(stoppingToken); }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
@@ -85,3 +85,6 @@ public sealed class TrackerService(StateStore store, HttpGateway http, AriaRpc r
         } while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 }
+
+/// <summary>Trackers now cached, whether the running engine took them, and the last list error, if any.</summary>
+public sealed record TrackerUpdateResult(int Count, bool Applied, string? Warning);

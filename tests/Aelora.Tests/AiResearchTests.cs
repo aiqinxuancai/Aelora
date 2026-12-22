@@ -15,10 +15,9 @@ static class AiResearchTests
     static async Task Fails<T>(Func<Task> action) where T : Exception
     { try { await action(); } catch (T) { return; } throw new Exception("Expected " + typeof(T).Name); }
 
-    public static async Task<int> Run()
+    public static async Task Run()
     {
-        var count = 0;
-        async Task Test(string name, Func<Task> action) { await action(); count++; Console.WriteLine("PASS " + name); }
+        Task Test(string name, Func<Task> action) => TestRunner.TestAsync(name, action);
         await Test("Agent observes search and fetched pages before adaptive follow-up; deduplicates citations", async () =>
         {
             var turn = 0;
@@ -171,21 +170,41 @@ static class AiResearchTests
             {
                 var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["AELORA_DATA_DIR"] = directory }).Build();
                 var store = new StateStore(config);
+                var cache = new AiCacheStore(store);
                 var old = new AiReview(8, "旧版评析", DateTimeOffset.UtcNow.AddYears(-1));
-                store.Update(s => { s.Reviews["123:old-profile"] = old; s.Settings.SelectedAiId = "new-profile"; });
+                cache.Update(c => c.Reviews["123:old-profile"] = old);
+                store.Update(s => s.Settings.SelectedAiId = "new-profile");
                 var restarted = new StateStore(config);
-                var ai = new AiService(restarted, new HttpGateway(restarted));
+                var ai = new AiService(restarted, new HttpGateway(restarted), new AiCacheStore(restarted));
                 Check(JsonSerializer.Serialize(await ai.Review("123", "作品", "简介", default)) == JsonSerializer.Serialize(old));
                 await Fails<ArgumentException>(async () => await ai.Review("123", "作品", "简介", default, refresh: true));
                 Check(JsonSerializer.Serialize(ai.CachedReview("123")) == JsonSerializer.Serialize(old));
                 var rich = old with { Version = 2, OriginalWork = "原作资料", References = [new(1, "Official", "https://example.com", "证据")] };
-                store.Update(s => s.Reviews["123"] = rich);
-                var saved = new StateStore(config).Read().Reviews["123"];
+                cache.Update(c => c.Reviews["123"] = rich);
+                var saved = new AiCacheStore(new StateStore(config)).Read().Reviews["123"];
                 Check(saved.OriginalWork == "原作资料" && saved.References.Single().Content == "证据");
             }
             finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
         });
-        return count;
+        await Test("Moving reviews out of state.json keeps the newer of two saved copies", async () =>
+        {
+            var directory = Path.Combine(Path.GetTempPath(), "aria-research-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["AELORA_DATA_DIR"] = directory }).Build();
+                var store = new StateStore(config);
+                var older = new AiReview(6, "较早", DateTimeOffset.UtcNow.AddDays(-2));
+                var newer = new AiReview(9, "较新", DateTimeOffset.UtcNow.AddDays(-1));
+                new AiCacheStore(store).Update(c => { c.Reviews["kept"] = newer; c.Reviews["replaced"] = older; });
+                // As if an earlier move was interrupted after copying: state.json still holds reviews.
+                store.Update(s => s.LegacyReviews = new() { ["kept"] = older, ["replaced"] = newer, ["moved"] = older });
+                var reviews = new AiCacheStore(store).Read().Reviews;
+                Check(reviews["kept"].Review == "较新" && reviews["replaced"].Review == "较新" && reviews["moved"].Review == "较早");
+                Check(store.Query(s => s.LegacyReviews == null) && new StateStore(config).Query(s => s.LegacyReviews == null));
+                await Task.CompletedTask;
+            }
+            finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+        });
     }
     sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {

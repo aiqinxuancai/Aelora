@@ -55,11 +55,13 @@ public sealed partial class FfmpegDownloader(StateStore store, HttpGateway http,
     public static Source? ForThisSystem() =>
         For(OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : OperatingSystem.IsLinux() ? "linux" : "", RuntimeInformation.OSArchitecture);
 
-    public object Info()
+    public DownloadInfo Info()
     {
         var source = ForThisSystem();
-        return new { supported = source != null, source?.Platform, source?.Site, source?.ApproximateBytes, folder = Folder, status };
+        return new(source != null, source?.Platform, source?.Site, source?.ApproximateBytes, Folder, status);
     }
+
+    public sealed record DownloadInfo(bool Supported, string? Platform, string? Site, long? ApproximateBytes, string Folder, DownloadStatus Status);
 
     /// <summary>Starts downloading in the background, or returns the download already running.</summary>
     public DownloadStatus Start()

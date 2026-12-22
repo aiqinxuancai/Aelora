@@ -7,7 +7,7 @@ using Aelora.Models;
 
 namespace Aelora.Services;
 
-public sealed class AiService(StateStore store, HttpGateway http)
+public sealed class AiService(StateStore store, HttpGateway http, AiCacheStore cache)
 {
     public sealed record ReviewTask(string Id, string AnimeId, string Name, string Status, string Progress, DateTimeOffset UpdatedAt);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ReviewTask> tasks = new();
@@ -16,24 +16,28 @@ public sealed class AiService(StateStore store, HttpGateway http)
     private readonly SemaphoreSlim[] reviewGates = Enumerable.Range(0, 32).Select(_ => new SemaphoreSlim(1)).ToArray();
     private string TranslationKey(string text) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
 
-    public string? CachedTranslation(string text) => store.Read().Translations.GetValueOrDefault(TranslationKey(text));
-
-    public AiReview? CachedReview(string id)
+    public string? CachedTranslation(string text)
     {
-        var state = store.Read();
-        if (state.Reviews.TryGetValue(id, out var review)) return review;
-        // Reuse persisted reviews from the previous profile-specific cache, including after changing models.
-        return state.Reviews.Where(x => x.Key.StartsWith(id + ":", StringComparison.Ordinal))
-            .OrderByDescending(x => x.Value.CreatedAt).Select(x => x.Value).FirstOrDefault();
+        var key = TranslationKey(text);
+        return cache.Query(c => c.Translations.GetValueOrDefault(key));
     }
+
+    /// <summary>The saved review, shared with the cache: read-only.</summary>
+    public AiReview? CachedReview(string id) => cache.Query(c =>
+    {
+        if (c.Reviews.TryGetValue(id, out var review)) return review;
+        // Reuse persisted reviews from the previous profile-specific cache, including after changing models.
+        return c.Reviews.Where(x => x.Key.StartsWith(id + ":", StringComparison.Ordinal))
+            .OrderByDescending(x => x.Value.CreatedAt).Select(x => x.Value).FirstOrDefault();
+    });
 
     public async Task<string> Translate(string text, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(text)) throw new ArgumentException("简介为空");
         var key = TranslationKey(text);
-        if (store.Read().Translations.TryGetValue(key, out var cached)) return cached;
+        if (cache.Query(c => c.Translations.GetValueOrDefault(key)) is { } cached) return cached;
         var translated = await Send(text, "将动漫简介翻译为自然简体中文，保留原意，不补充事实。只输出译文。", ct);
-        store.Update(s => s.Translations[key] = translated);
+        cache.Update(c => c.Translations[key] = translated);
         return translated;
     }
 
@@ -46,7 +50,7 @@ public sealed class AiService(StateStore store, HttpGateway http)
     /// <summary>The selected AI profile (or the first one).</summary>
     public AiProfile? Profile(string? profileId = null)
     {
-        var settings = store.Read().Settings;
+        var settings = store.Query(s => s.Settings);
         return settings.AiProfiles.FirstOrDefault(x => x.Id == (profileId ?? settings.SelectedAiId)) ?? settings.AiProfiles.FirstOrDefault();
     }
 
@@ -108,7 +112,7 @@ public sealed class AiService(StateStore store, HttpGateway http)
                 tasks.TryRemove(old.Key, out _);
             task = new(Guid.NewGuid().ToString("N"), id, name, "running", "开始调查与评析", DateTimeOffset.UtcNow);
             Progress("开始调查与评析");
-            var settings = store.Read().Settings;
+            var settings = store.Query(s => s.Settings);
             var profile = settings.AiProfiles.FirstOrDefault(x => x.Id == settings.SelectedAiId) ?? settings.AiProfiles.FirstOrDefault();
             var search = new ResearchSearchTools(settings, () => http.Create(useProxy: false, timeoutSeconds: 25));
             var agent = new AnimeReviewAgent((prompt, instruction, token) => SendProfile(profile, prompt, instruction, token),
@@ -125,7 +129,7 @@ public sealed class AiService(StateStore store, HttpGateway http)
             review = review with { Model = profile?.ModelName ?? "" };
             ct.ThrowIfCancellationRequested();
             // Commit only a complete, validated result; a failed refresh never removes the previous review.
-            store.Update(s => s.Reviews[id] = review);
+            cache.Update(c => c.Reviews[id] = review);
             Progress("调查与评析已完成并保存", "completed");
             return review;
         }

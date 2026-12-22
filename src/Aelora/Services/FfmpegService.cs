@@ -21,6 +21,7 @@ public sealed class FfmpegService(StateStore store)
     private readonly SemaphoreSlim gate = new(1);
     private (string Path, FfmpegStatus Status, DateTimeOffset Time)? cached;
 
+    public sealed record EncoderTest(string Encoder, double Seconds, string Version);
     public sealed record FfmpegStatus(bool Available, string Ffmpeg, string Ffprobe, string Version, List<string> Encoders, string? Error);
     public sealed record ProcessResult(int ExitCode, string Output, string Error);
     public sealed record HardwareDecodeResult(string Method, string Codec, double? Seconds, string? Error);
@@ -28,7 +29,7 @@ public sealed class FfmpegService(StateStore store)
     /// <summary>Detection result, cached for five minutes or until the configured path changes.</summary>
     public async Task<FfmpegStatus> Status(CancellationToken ct, bool refresh = false)
     {
-        var configured = store.Read().Settings.Library.FfmpegPath.Trim();
+        var configured = store.Query(s => s.Settings.Library.FfmpegPath).Trim();
         if (!refresh && cached is { } hit && hit.Path == configured && DateTimeOffset.UtcNow - hit.Time < TimeSpan.FromMinutes(5)) return hit.Status;
         await gate.WaitAsync(ct);
         try
@@ -43,7 +44,7 @@ public sealed class FfmpegService(StateStore store)
     /// <summary>The tools when transcoding is switched on and both were found; otherwise null.</summary>
     public async Task<FfmpegStatus?> Ready(CancellationToken ct)
     {
-        if (!store.Read().Settings.Library.Transcoding) return null;
+        if (!store.Query(s => s.Settings.Library.Transcoding)) return null;
         var status = await Status(ct);
         return status.Available ? status : null;
     }
@@ -103,13 +104,13 @@ public sealed class FfmpegService(StateStore store)
     }
 
     /// <summary>Encodes two seconds of a test pattern with the chosen encoder, which tells whether the hardware and drivers work.</summary>
-    public async Task<object> Test(string encoder, CancellationToken ct)
+    public async Task<EncoderTest> Test(string encoder, CancellationToken ct)
     {
         var status = await Status(ct, refresh: true);
         if (!status.Available) throw new ArgumentException(status.Error ?? "没有找到 ffmpeg");
         if (!Encoders.Contains(encoder)) throw new ArgumentException("不支持的编码器");
         if (!status.Encoders.Contains(encoder)) throw new ArgumentException("当前 ffmpeg 没有编译 " + encoder);
-        var settings = store.Read().Settings.Library;
+        var settings = store.Query(s => s.Settings.Library);
         var arguments = new List<string> { "-hide_banner", "-nostdin", "-v", "error" };
         arguments.AddRange(HlsService.EncoderInput(encoder, settings.VaapiDevice));
         arguments.AddRange(["-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=24:duration=2"]);
@@ -119,12 +120,12 @@ public sealed class FfmpegService(StateStore store)
         var watch = Stopwatch.StartNew();
         var result = await Run(status.Ffmpeg, arguments, ct, TimeSpan.FromSeconds(90));
         if (result.ExitCode != 0) throw new InvalidOperationException(encoder + " 无法使用：" + Tail(result.Error));
-        return new { encoder, seconds = Math.Round(watch.Elapsed.TotalSeconds, 2), status.Version };
+        return new(encoder, Math.Round(watch.Elapsed.TotalSeconds, 2), status.Version);
     }
 
     public async Task<List<HardwareDecodeResult>> TestHardwareDecode(string? ffmpegPath, string? vaapiDevice, CancellationToken ct)
     {
-        var settings = store.Read().Settings.Library;
+        var settings = store.Query(s => s.Settings.Library);
         var configured = Validation.FfmpegPath(ffmpegPath ?? settings.FfmpegPath);
         var device = Validation.VaapiDevice(vaapiDevice ?? settings.VaapiDevice);
         var (ffmpeg, _) = Locate(configured);

@@ -44,8 +44,7 @@ public sealed class AriaRpc(StateStore store, HttpGateway http, MikanSites? mika
 
     public AriaNode Node(string? id = null)
     {
-        var state = store.Read();
-        return state.Nodes.FirstOrDefault(n => n.Id == (id ?? state.SelectedNodeId)) ?? throw new ArgumentException("节点不存在");
+        return store.Query(s => s.Nodes.FirstOrDefault(n => n.Id == (id ?? s.SelectedNodeId))) ?? throw new ArgumentException("节点不存在");
     }
 
     public async Task<JsonNode> Call(string method, object?[]? args = null, string? nodeId = null, CancellationToken ct = default)
@@ -65,12 +64,16 @@ public sealed class AriaRpc(StateStore store, HttpGateway http, MikanSites? mika
         return json["result"]?.DeepClone() ?? JsonValue.Create("")!;
     }
 
-    public async Task<object> Snapshot(string? nodeId, CancellationToken ct)
+    // What the download list uses. Leaves out piece bitfields and the like, which grow with each torrent and are polled
+    // every few seconds for up to 2000 tasks; the detail view asks for the full status itself.
+    private static readonly string[] ListKeys = ["gid", "status", "totalLength", "completedLength", "downloadSpeed", "uploadSpeed", "errorCode", "errorMessage", "files", "bittorrent", "infoHash"];
+
+    public async Task<TaskSnapshot> Snapshot(string? nodeId, CancellationToken ct)
     {
         var id = Node(nodeId).Id;
-        var queries = new[] { Call("getGlobalStat", nodeId: id, ct: ct), Call("tellActive", nodeId: id, ct: ct), Call("tellWaiting", [0, 1000], id, ct), Call("tellStopped", [0, 1000], id, ct) };
+        var queries = new[] { Call("getGlobalStat", nodeId: id, ct: ct), Call("tellActive", [ListKeys], id, ct), Call("tellWaiting", [0, 1000, ListKeys], id, ct), Call("tellStopped", [0, 1000, ListKeys], id, ct) };
         var data = await Task.WhenAll(queries);
-        return new { nodeId = id, stats = data[0], active = data[1], waiting = data[2], stopped = data[3] };
+        return new(id, data[0], data[1], data[2], data[3]);
     }
 
     internal async Task<JsonObject[]> SubscriptionTasks(string nodeId, CancellationToken ct)
@@ -89,7 +92,7 @@ public sealed class AriaRpc(StateStore store, HttpGateway http, MikanSites? mika
         if (!Uri.TryCreate(uri, UriKind.Absolute, out var parsed) || parsed.Scheme is not ("http" or "https" or "ftp" or "magnet")) throw new ArgumentException("不支持的下载链接");
         var node = Node(nodeId);
         options ??= [];
-        var dir = string.IsNullOrWhiteSpace(directory) ? (node.Id == "local" ? store.Read().Settings.DownloadDirectory : node.DownloadDirectory) : directory;
+        var dir = string.IsNullOrWhiteSpace(directory) ? (node.Id == "local" ? store.Query(s => s.Settings.DownloadDirectory) : node.DownloadDirectory) : directory;
         if (!string.IsNullOrWhiteSpace(dir)) options["dir"] = dir;
         var torrent = await Prefetch(uri, hasTorrentType: false, ct);
         var gid = await Submit([uri], options, node.Id, torrent, ct);
@@ -99,7 +102,7 @@ public sealed class AriaRpc(StateStore store, HttpGateway http, MikanSites? mika
 
     internal async Task<PrefetchedTorrent?> Prefetch(string url, bool hasTorrentType, CancellationToken ct)
     {
-        var settings = store.Read().Settings;
+        var settings = store.Query(s => s.Settings);
         if (!Uri.TryCreate(url, UriKind.Absolute, out var source) || !TorrentDownloadService.Matches(source, settings, hasTorrentType))
             return null;
         var isMikan = TorrentDownloadService.IsMikan(source, settings, hasTorrentType);
@@ -144,3 +147,5 @@ public sealed class AriaRpc(StateStore store, HttpGateway http, MikanSites? mika
         if (state.Downloads.Count > 20000) state.Downloads.RemoveAll(x => x.Notified);
     }
 }
+
+public sealed record TaskSnapshot(string NodeId, JsonNode Stats, JsonNode Active, JsonNode Waiting, JsonNode Stopped);

@@ -36,7 +36,7 @@ public sealed class SubscriptionService(StateStore store, FeedService feeds, Ari
                     foreach (var item in feed.Items.AsEnumerable().Reverse())
                     {
                         if (!redownload && (historyKeys.Contains(item.Key) || historyUrls.Contains(item.Url))) continue;
-                        if (!store.Read().Subscriptions.Any(x => x.Id == subscription.Id && (x.Enabled || redownload))) break;
+                        if (!store.Query(s => s.Subscriptions.Any(x => x.Id == subscription.Id && (x.Enabled || redownload)))) break;
                         if (!Validation.Matches(item.Title, subscription.Filter, subscription.IsFilterRegex)) continue;
                         if (!string.IsNullOrWhiteSpace(subscription.ExcludeFilter) && Validation.Matches(item.Title, subscription.ExcludeFilter, subscription.IsExcludeFilterRegex ?? subscription.IsFilterRegex)) continue;
                         if (!seenUrls.Add(item.Url)) { duplicates++; continue; }

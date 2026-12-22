@@ -20,6 +20,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.x'
+      - name: Check frontend formatting
+        run: npx --yes prettier@3.10.3 --check "src/Aelora/wwwroot/js/*.js" "src/Aelora/wwwroot/*.css"
       - run: dotnet build Aelora.sln -c Release
       - run: dotnet run --project tests/Aelora.Tests -c Release --no-build
       - name: Install ffmpeg for media library transcoding tests

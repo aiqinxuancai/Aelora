@@ -13,10 +13,9 @@ static class PlaybackTests
     static void Check(bool condition, string message = "Playback assertion failed") { if (!condition) throw new Exception(message); }
     static void Throws<T>(Action action) where T : Exception { try { action(); } catch (T) { return; } throw new Exception("Expected " + typeof(T).Name); }
 
-    public static int Run()
+    public static void Run()
     {
-        var count = 0;
-        void Test(string name, Action action) { action(); count++; Console.WriteLine("PASS " + name); }
+        void Test(string name, Action action) => TestRunner.Test(name, action);
 
         Test("Subtitle language tags from fansub file names", () =>
         {
@@ -91,17 +90,17 @@ static class PlaybackTests
         Test("Resume continues the last unfinished video, else the next unwatched episode", () =>
         {
             LibraryEpisode Ep(string id, double? number, LibraryEpisodeKind kind = LibraryEpisodeKind.Episode) => new() { Id = id, Number = number, Kind = kind, Path = id };
-            var list = LibraryService.Ordered([Ep("sp", 1, LibraryEpisodeKind.Special), Ep("e3", 3), Ep("e1", 1), Ep("e2", 2), Ep("op", null, LibraryEpisodeKind.Extra)]).ToList();
+            var list = LibraryViews.Ordered([Ep("sp", 1, LibraryEpisodeKind.Special), Ep("e3", 3), Ep("e1", 1), Ep("e2", 2), Ep("op", null, LibraryEpisodeKind.Extra)]).ToList();
             Check(list.Select(e => e.Id).SequenceEqual(["e1", "e2", "e3", "sp", "op"]));
             var t = DateTimeOffset.UtcNow;
             PlaybackProgress P(double position, bool watched, int minutes) => new(position, 1440, watched, t.AddMinutes(minutes));
-            Check(LibraryService.Resume(list, new Dictionary<string, PlaybackProgress>())?.Id == "e1");
-            Check(LibraryService.Resume(list, new Dictionary<string, PlaybackProgress> { ["e1"] = P(0, true, 1) })?.Id == "e2");
-            Check(LibraryService.Resume(list, new Dictionary<string, PlaybackProgress> { ["e1"] = P(0, true, 1), ["e2"] = P(300, false, 2) })?.Id == "e2");
-            Check(LibraryService.Resume(list, new Dictionary<string, PlaybackProgress> { ["e2"] = P(300, false, 1), ["e3"] = P(1440, true, 2) })?.Id == "e1");
-            Check(LibraryService.Resume(list, new Dictionary<string, PlaybackProgress> { ["sp"] = P(600, false, 3), ["e1"] = P(0, true, 1) })?.Id == "sp");
-            Check(LibraryService.Resume(list, new Dictionary<string, PlaybackProgress> { ["e1"] = P(0, true, 1), ["e2"] = P(0, true, 1), ["e3"] = P(0, true, 1) }) == null);
-            Check(!LibraryService.InProgress(P(5, false, 0)) && LibraryService.InProgress(P(600, false, 0)) && !LibraryService.InProgress(P(1300, false, 0)) && LibraryService.InProgress(new(600, 0, false, t)));
+            Check(LibraryViews.Resume(list, new Dictionary<string, PlaybackProgress>())?.Id == "e1");
+            Check(LibraryViews.Resume(list, new Dictionary<string, PlaybackProgress> { ["e1"] = P(0, true, 1) })?.Id == "e2");
+            Check(LibraryViews.Resume(list, new Dictionary<string, PlaybackProgress> { ["e1"] = P(0, true, 1), ["e2"] = P(300, false, 2) })?.Id == "e2");
+            Check(LibraryViews.Resume(list, new Dictionary<string, PlaybackProgress> { ["e2"] = P(300, false, 1), ["e3"] = P(1440, true, 2) })?.Id == "e1");
+            Check(LibraryViews.Resume(list, new Dictionary<string, PlaybackProgress> { ["sp"] = P(600, false, 3), ["e1"] = P(0, true, 1) })?.Id == "sp");
+            Check(LibraryViews.Resume(list, new Dictionary<string, PlaybackProgress> { ["e1"] = P(0, true, 1), ["e2"] = P(0, true, 1), ["e3"] = P(0, true, 1) }) == null);
+            Check(!LibraryViews.InProgress(P(5, false, 0)) && LibraryViews.InProgress(P(600, false, 0)) && !LibraryViews.InProgress(P(1300, false, 0)) && LibraryViews.InProgress(new(600, 0, false, t)));
         });
 
         Test("Scans keep episode corrections and drop those of removed files", () =>
@@ -221,9 +220,9 @@ static class PlaybackTests
             Test("Notifications link to the player once a public address is set", () =>
             {
                 var http = new HttpGateway(store);
-                var ai = new AiService(store, http);
+                var ai = new AiService(store, http, new AiCacheStore(store));
                 using var memory = new MemoryCache(new MemoryCacheOptions());
-                var libraryService = new LibraryService(store, library, playback, http, new MikanService(store, http, memory, ai, new MikanSites(store, http)), new BangumiClient(store, http), new TmdbClient(store, http), ai, new NfoWriter(store, library, NullLogger<NfoWriter>.Instance), NullLogger<LibraryService>.Instance);
+                var libraryService = TestServices.Library(store, library, playback, http, ai, memory);
                 var task = new JsonObject { ["files"] = new JsonArray(
                     new JsonObject { ["path"] = Path.Combine(root, "Work", "[G] Work - 03.webm"), ["selected"] = "true" },
                     new JsonObject { ["path"] = Path.Combine(root, "Work", "[G] Work - 01.mkv"), ["selected"] = "true" },
@@ -249,6 +248,5 @@ static class PlaybackTests
             });
         }
         finally { Directory.Delete(temporary, true); }
-        return count;
     }
 }

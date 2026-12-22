@@ -40,6 +40,7 @@ const root = path.resolve(__dirname, '../..');
     assert(await page.locator('#remove-status-warning').isVisible());
     await page.locator('#cancel-remove-status').click();
 
+    await require('./html-template.cjs')(page);
     await require('./modal-drag.cjs')(page);
     await page.locator('#global-options').click();
     await page.locator('#options-form [name=max-overall-upload-limit]').fill('256K');

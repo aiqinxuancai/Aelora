@@ -1,5 +1,21 @@
 # 实际测试记录
 
+## 2026-12-21 结构整理：启动、媒体库、测试运行器与前端模板
+
+- `Program.cs` 的服务注册、中间件和启动参数解析分别移到 `Hosting/AeloraServices.cs`、`AeloraPipeline.cs` 和 `LaunchArguments.cs`，注册顺序（含托管服务的启动顺序）与中间件行为不变。`LibraryService` 拆出 `LibraryScraper`（资料与 AI 刮削）、`LibraryArtwork`（海报与背景图）和 `LibraryViews`（页面视图），从 760 行减到约 320 行。原来返回匿名 `object` 的 33 处改为带类型的记录。
+- 接口 JSON 结构用快照对照：包装 `tests/integration.py` 的 `api()`，记录每个接口响应的「路径:类型」与各层键顺序，分别在改动前（HEAD 的 worktree）和改动后各跑一次。改动前同一份代码两次运行 107 个接口完全一致；改动后 105 个一致，另 2 个（订阅列表与备份）只多出 `lastError` 为字符串的情况，原因是测试故意停用代理期间后台订阅检查恰好运行，记录了连接错误，键集合与顺序不变。
+- 核心测试运行器改为失败后继续运行并汇总，有失败时退出码为 1，可按名称片段筛选；用临时改坏的测试确认失败被报告、其余 138 项照常运行。`integration.py` 按功能拆成夹具与三个检查模块，拆分前后除 `FEED_VERSION` 改为经 `integration_harness` 读取外，代码行完全一致；其他脚本仍从 `integration` 导入。
+- 前端用 Prettier 3.10.3 格式化（关闭嵌入语言格式化：开启时会把 `html` 模板中的标记当作 HTML 重排，插入空白和 `<br />`，导致订阅预览无法显示）。HTML 字符串拼接用基于 AST 的工具改写为 `html` 模板：`esc(x)` 变为默认转义的 `${x}`，其余未转义的插值变为 `${raw(x)}`，在 11 个刁钻样例与 13×13 种输入（含 `null`、`undefined`、`NaN`、数组、自定义 `toString` 的对象）上共 1859 次比较输出逐字相同。之后逐一审查，把数字、计数、`bytes()`、`time()` 等纯文本和代码中的常量改回默认转义（125 处），未发现远程文字未经转义插入的情况。四个名为 `html` 的函数参数改名为 `markup`，否则会遮蔽模板标签。冒烟测试新增 `html-template.cjs`，在页面中验证转义、`raw()` 与空值行为。
+- Release 构建无警告、无错误；139 项 .NET 测试通过。`tests/integration.py`（11 项）、`desktop_startup.py`、`test_bundle_macos.py`、`notifications.py` 与 `node tests/browser/smoke.cjs` 通过。用 `scripts/install-aria2.ps1` 安装官方 aria2 1.37.0 后，`integration.py --real-aria`、`local_tuning.py`、`real_downloads.py`、`mikan_fallback.py` 和 `tests/browser/real.cjs` 通过。本机没有 ffmpeg，转码相关部分跳过，README 截图脚本也因生成演示视频需要 ffmpeg 未运行。
+
+## 2026-12-21 状态读取不再整份复制；AI 评析移出 state.json
+
+- `StateStore.Read()` 原先每次序列化再反序列化整份状态，每个请求的鉴权、下载列表轮询（每次约 7 次）、活动页轮询、每 8 秒的完成检查都会调用。新增不复制的 `Query()`，`Read()` 改为从缓存的已保存 JSON 反序列化，读取不再等待写盘的锁；58 处只读访问改用 `Query()`。数据文件中的中文不再写成 `\uXXXX`。AI 评析与简介翻译（含调查来源正文）移到 `ai-cache.json`，启动时自动从 `state.json` 迁移，先复制再清空，两边都有时保留较新的评析。
+- 用合成的重度数据（150 份评析、5000 条下载记录、60 个订阅各 150 条历史）测得：`state.json` 21.4 MB → 4.1 MB（另有 8.5 MB 的 `ai-cache.json`），一次 `Read()` 230 ms → 25 ms，一次 `Log()` 362 ms → 77 ms，鉴权读取密码从一次完整复制降到纳秒级。
+- 下载列表请求 aria2 时用 `keys` 只取列表需要的字段（含集成测试检查的 `infoHash`），详情仍单独请求完整状态。
+- 尝试过让 `HttpGateway` 共享连接池，已撤回：对响应后关闭连接却不声明 `Connection: close` 的服务器（如测试夹具的 HTTP/1.0 服务），.NET 会复用已失效的连接，GET 会自动重试，POST 不会；复现中 POST 失败 137/240，而 aria2 RPC 全是 POST。改为每次请求仍用独立连接，只把读取代理设置改为 `Query()`。
+- 新增 3 项测试（迁移与较新评析优先、`Query()` 快照隔离及 `Update` 返回值不影响已保存状态、中文不转义且旧的转义文件可读）。当时 138 项 .NET 测试、模拟与真实 aria2 的集成测试、`real_downloads.py`、冒烟测试与 `real.cjs` 均通过。
+
 ## 2026-12-10 推送标题限定中文名；手机上的删除订阅与订阅预览
 
 - AI 精简推送标题此前要求「没有中文名时使用原名，不要自行翻译」，因此「[Sakurato] Steel Ball Run: JoJo no Kimyou na Bouken [02]…」推送为罗马字标题。现在提示要求作品名为简体中文：名称、文件名或下载目录中有中文名时直接使用并转为简体，只有外文名时使用通行中文译名，确实不知道时才保留原名，不得逐词硬译或编造。请求中新增 `folder`，内容为下载目录的最后三级（兼容 Windows 路径），订阅目录名（如「飙马野郎 JOJO的奇妙冒险」）可直接提供中文名，更上层的路径不发送。AI 仍返回外文名时照常推送该精简标题，不判为失败，以免退回冗长原名并暂停 AI 2 分钟。

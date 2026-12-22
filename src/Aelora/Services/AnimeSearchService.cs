@@ -19,13 +19,13 @@ public sealed class AnimeSearchService(StateStore store, FeedService feeds, Http
     public static List<IAnimeSearchSource> Enabled(WebSettings settings, string? mikanRoot = null) =>
         [.. RssSearchSource.Enabled(settings, mikanRoot), .. settings.AnimeSources.Torznab.Where(e => e.Enabled).Select(e => new TorznabSearchSource(e))];
 
-    public List<AnimeSourceInfo> Sources() => Enabled(store.Read().Settings).Select(s => s.Info).ToList();
+    public List<AnimeSourceInfo> Sources() => Enabled(store.Query(s => s.Settings)).Select(s => s.Info).ToList();
 
     public async Task<List<AnimeSearchResponse>> Search(string? source, string? keyword, string? category, string? filter, bool refresh, CancellationToken ct)
     {
         keyword = keyword?.Trim() ?? "";
         if (keyword.Length is < 1 or > 100) throw new ArgumentException("请输入 1 至 100 个字符的关键词");
-        var settings = store.Read().Settings;
+        var settings = store.Query(s => s.Settings);
         var sources = Enabled(settings, settings.AnimeSources.Mikan.Enabled ? await mikan.Root(ct) : null);
         var all = string.IsNullOrEmpty(source) || source == "all";
         var selected = all ? sources : sources.Where(s => s.Id == source).ToList();
@@ -65,7 +65,7 @@ public sealed class AnimeSearchService(StateStore store, FeedService feeds, Http
         _ => ex.Message,
     };
 
-    public async Task<object> TestTorznab(TorznabEndpoint endpoint, CancellationToken ct)
+    public async Task<TorznabTestResult> TestTorznab(TorznabEndpoint endpoint, CancellationToken ct)
     {
         Validation.Torznab(endpoint);
         var timer = Stopwatch.StartNew();
@@ -82,13 +82,13 @@ public sealed class AnimeSearchService(StateStore store, FeedService feeds, Http
         if (doc.Root?.Name.LocalName != "caps") throw new InvalidDataException("返回内容不是 Torznab 能力描述（caps）");
         var categories = doc.Descendants().Where(x => x.Name.LocalName is "category" or "subcat").ToList();
         var search = doc.Descendants().FirstOrDefault(x => x.Name.LocalName == "search");
-        return new
-        {
-            title = (string?)doc.Descendants().FirstOrDefault(x => x.Name.LocalName == "server")?.Attribute("title") ?? "",
-            searchAvailable = search == null || (string?)search.Attribute("available") != "no",
-            categories = categories.Count,
-            anime = categories.Any(c => (string?)c.Attribute("id") == "5070" || ((string?)c.Attribute("name") ?? "").Contains("Anime", StringComparison.OrdinalIgnoreCase)),
-            elapsedMs = timer.ElapsedMilliseconds,
-        };
+        return new(
+            (string?)doc.Descendants().FirstOrDefault(x => x.Name.LocalName == "server")?.Attribute("title") ?? "",
+            search == null || (string?)search.Attribute("available") != "no",
+            categories.Count,
+            categories.Any(c => (string?)c.Attribute("id") == "5070" || ((string?)c.Attribute("name") ?? "").Contains("Anime", StringComparison.OrdinalIgnoreCase)),
+            timer.ElapsedMilliseconds);
     }
 }
+
+public sealed record TorznabTestResult(string Title, bool SearchAvailable, int Categories, bool Anime, long ElapsedMs);

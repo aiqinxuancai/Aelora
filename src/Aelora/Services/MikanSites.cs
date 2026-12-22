@@ -40,20 +40,20 @@ public sealed class MikanSites(StateStore store, HttpGateway http) : IHostedServ
     {
         Task<string>? current;
         lock (gate) current = check;
-        return current == null ? Preferred(store.Read().Settings) : await current.WaitAsync(ct);
+        return current == null ? Preferred(store.Query(s => s.Settings)) : await current.WaitAsync(ct);
     }
 
     /// <summary>All configured sites, the one in use first: the order in which torrent downloads fail over.</summary>
     public async Task<List<string>> Ordered(CancellationToken ct = default)
     {
         var active = await Root(ct);
-        return [active, .. store.Read().Settings.MikanSites.Where(s => !s.Equals(active, StringComparison.OrdinalIgnoreCase))];
+        return [active, .. store.Query(s => s.Settings.MikanSites).Where(s => !s.Equals(active, StringComparison.OrdinalIgnoreCase))];
     }
 
     /// <summary>Starts checking the sites in the background. With <paramref name="onlyIfChanged"/>, nothing is done when the sites and the proxy are those last checked.</summary>
     public Task<string> Recheck(bool onlyIfChanged = false)
     {
-        var settings = store.Read().Settings;
+        var settings = store.Query(s => s.Settings);
         var key = string.Join('\n', settings.MikanSites) + "\n" + settings.ProxyUrl;
         lock (gate)
         {
@@ -63,17 +63,14 @@ public sealed class MikanSites(StateStore store, HttpGateway http) : IHostedServ
         }
     }
 
-    public object Status()
+    public SitesStatus Status()
     {
         lock (gate)
-            return new
-            {
-                active = check is { IsCompletedSuccessfully: true } done ? done.Result : null,
-                checking = check is { IsCompleted: false },
-                checkedAt,
-                sites = results,
-            };
+            return new(check is { IsCompletedSuccessfully: true } done ? done.Result : null, check is { IsCompleted: false }, checkedAt, results);
     }
+
+    /// <summary>The site in use (null until the first check finishes) and each site's last result.</summary>
+    public sealed record SitesStatus(string? Active, bool Checking, DateTimeOffset? CheckedAt, List<MikanSiteStatus> Sites);
 
     /// <summary>A link to any configured or official Mikan site.</summary>
     public static bool IsMikan(Uri uri, WebSettings settings) => uri.Scheme is "http" or "https"

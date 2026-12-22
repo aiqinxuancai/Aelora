@@ -15,7 +15,7 @@ public sealed partial class FeedService(HttpGateway http, StateStore store, Mika
 {
     public async Task<FeedPreview> Fetch(string url, CancellationToken ct = default)
     {
-        var settings = store.Read().Settings;
+        var settings = store.Query(s => s.Settings);
         // Mikan feeds are read from the site in use, whichever Mikan address the subscription was saved with.
         if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && MikanSites.IsMikan(uri, settings))
             url = MikanSites.Move(uri, await mikan.Root(ct)).AbsoluteUri;

@@ -8,11 +8,11 @@ using Microsoft.Extensions.Configuration;
 if (args.Any(arg => arg.StartsWith("--conf-path=")))
 {
     await LocalAriaStartupTests.RunEngine(args);
-    return;
+    return Environment.ExitCode;
 }
 
-var passed = 0;
-void Test(string name, Action action) { action(); passed++; Console.WriteLine("PASS " + name); }
+TestRunner.Configure(args);
+void Test(string name, Action action) => TestRunner.Test(name, action);
 void Assert(bool condition) { if (!condition) throw new Exception("Assertion failed"); }
 T Throws<T>(Action action) where T : Exception { try { action(); } catch (T ex) { return ex; } throw new Exception("Expected " + typeof(T).Name); }
 
@@ -38,6 +38,15 @@ Test("Feed repeated IDs are deduplicated", () => Assert(FeedService.Parse("<rss>
 Test("XML external entities prohibited", () => Throws<XmlException>(() => FeedService.Parse("<!DOCTYPE rss [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><rss><channel><title>&x;</title></channel></rss>", "https://example.com")));
 Test("Keyword OR matches desktop behavior", () => { Assert(Validation.Matches("[1080p] 中文", "720p|1080P", false)); Assert(!Validation.Matches("480p", "720p|1080p", false)); });
 Test("Invalid regex rejected", () => Throws<ArgumentException>(() => Validation.Matches("test", "[", true)));
+Test("Launch arguments: desktop switches are taken out, the rest reaches the host", () =>
+{
+    var mac = Aelora.Hosting.LaunchArguments.Parse(["--AutoStart", "--urls", "http://+:9000", UpdateInstaller.UpdatedFromArgument, "v1.0.0",
+        "--server", "--desktop-child", "-psn_0_123"], mac: true);
+    Assert(mac is { AutoStart: true, Server: true, Detached: true, ExplicitLauncher: false, UpdatedFrom: "v1.0.0" } && mac.HostArgs.SequenceEqual(["--urls", "http://+:9000"]));
+    // The macOS roles mean nothing elsewhere and are left to the host.
+    var windows = Aelora.Hosting.LaunchArguments.Parse(["--server", "--desktop-launcher", "--urls", "x"], mac: false);
+    Assert(windows is { Server: false, ExplicitLauncher: false, AutoStart: false, UpdatedFrom: null } && windows.HostArgs.Length == 4);
+});
 Test("Safe directory segment preserves Chinese", () => { Assert(Validation.Segment("魔法/少女:01") == "魔法_少女_01"); Throws<ArgumentException>(() => Validation.Segment("..")); });
 Test("HTTP URL excludes userinfo and file scheme", () => { Throws<ArgumentException>(() => Validation.HttpUrl("file:///a")); Throws<ArgumentException>(() => Validation.HttpUrl("http://user:pass@example.com")); });
 Test("AI JSON strips fences", () => Assert(AiService.CleanJson("before\n" + '{' + "\"score\":8}" + "\nafter") == "{\"score\":8}"));
@@ -412,15 +421,17 @@ try
         var saved = new StateStore(configuration).Read().LocalSubscriptionDownloads["payload"];
         Assert(saved.SubscriptionId == "sub" && saved.Files?.Single().Path == video);
     });
-    Test("AI results survive restart and enrich an already cached anime detail", () =>
+    Test("AI results kept in state.json by older versions move to ai-cache.json, survive restart and enrich a cached anime detail", () =>
     {
         const string original = "Original summary";
         const string translated = "Cached translation";
         var key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(original)));
         var review = new Aelora.Models.AiReview(8, "Cached review", DateTimeOffset.UtcNow, "Source link");
-        store.Update(s => { s.Translations[key] = translated; s.Reviews["123:"] = review; });
+        store.Update(s => { s.LegacyTranslations = new() { [key] = translated }; s.LegacyReviews = new() { ["123:"] = review }; });
         var restarted = new StateStore(config);
-        var ai = new AiService(restarted, new HttpGateway(restarted));
+        var ai = new AiService(restarted, new HttpGateway(restarted), new AiCacheStore(restarted));
+        Assert(!File.ReadAllText(Path.Combine(temporary, "state.json")).Contains("Cached review") && new StateStore(config).Query(s => s.LegacyReviews == null && s.LegacyTranslations == null));
+        Assert(new AiCacheStore(new StateStore(config)).Query(c => c.Reviews.ContainsKey("123:") && c.Translations[key] == translated));
         Assert(ai.Translate(original, CancellationToken.None).GetAwaiter().GetResult() == translated);
         Assert(ai.CachedTranslation("Changed summary") is null);
         using var memory = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
@@ -435,9 +446,25 @@ try
         var sites = new MikanSites(store, new HttpGateway(store));
         Assert(sites.Root().GetAwaiter().GetResult() == store.Read().Settings.MikanSites[0]);
         Assert(sites.Ordered().GetAwaiter().GetResult().SequenceEqual(store.Read().Settings.MikanSites));
-        Assert(System.Text.Json.JsonSerializer.Serialize(sites.Status()) == "{\"active\":null,\"checking\":false,\"checkedAt\":null,\"sites\":[]}");
+        Assert(System.Text.Json.JsonSerializer.Serialize(sites.Status(), System.Text.Json.JsonSerializerOptions.Web) == "{\"active\":null,\"checking\":false,\"checkedAt\":null,\"sites\":[]}");
     });
     Test("Atomic persistence and snapshot isolation", () => { store.Update(s => s.Settings.ProxyUrl = "https://example.com"); var copy = store.Read(); copy.Settings.ProxyUrl = "changed"; Assert(new StateStore(config).Read().Settings.ProxyUrl == "https://example.com"); store.Update(s => s.Settings.ProxyUrl = ""); });
+    Test("Shared reads keep their snapshot; what Update returns does not reach the saved state", () =>
+    {
+        var before = store.Query(s => s);
+        var settings = store.Update(s => { s.Settings.ProxyUrl = "https://example.com"; return s.Settings; });
+        Assert(before.Settings.ProxyUrl == "" && store.Query(s => s.Settings.ProxyUrl) == "https://example.com");
+        settings.ProxyUrl = "changed by caller";
+        Assert(store.Query(s => s.Settings.ProxyUrl) == "https://example.com" && store.Read().Settings.ProxyUrl == "https://example.com");
+        store.Update(s => s.Settings.ProxyUrl = "");
+    });
+    Test("Data files keep Chinese text readable, and files with escaped text still load", () =>
+    {
+        store.Log("中文活动记录");
+        Assert(File.ReadAllText(Path.Combine(temporary, "state.json")).Contains("中文活动记录"));
+        File.WriteAllText(Path.Combine(temporary, "state.json"), File.ReadAllText(Path.Combine(temporary, "state.json")).Replace("中文活动记录", @"\u4E2D\u6587"));
+        Assert(new StateStore(config).Query(s => s.Notices[0].Message) == "中文");
+    });
     Test("Failed state update does not change persisted data", () => { Throws<InvalidOperationException>(() => store.Update(s => { s.SelectedNodeId = "bad"; throw new InvalidOperationException(); })); Assert(store.Read().SelectedNodeId == "local"); });
     Test("Desktop backup imports and deduplicates", () => { var backup = new BackupService(store); const string json = "[{\"Url\":\"https://example.com/rss\",\"Name\":\"测试\",\"Path\":\"/downloads\",\"AlreadyAddedDownloadModel\":[{\"Url\":\"https://example.com/old\",\"Name\":\"旧集\"}]}]"; Assert(backup.Import(json) == 1); Assert(backup.Import(json) == 0); var item = store.Read().Subscriptions.Single(); Assert(item.Initialized && item.Directory == "/downloads" && item.History.Count == 1); });
     Test("Backup merge retains local rules and merges remote history", () =>
@@ -523,14 +550,14 @@ Test("Auth defaults to passwordless without initial-password.txt and honors AELO
     });
 }
 finally { Directory.Delete(temporary, true); }
-passed += AnimeSourcesTests.Run();
-passed += LibraryTests.Run();
-passed += PlaybackTests.Run();
-passed += MediaTests.Run();
-passed += FfmpegDownloadTests.Run();
-passed += await CategoryTests.Run();
-passed += await EnrichTests.Run();
-passed += await AiResearchTests.Run();
-passed += await SubscriptionAutofillTests.Run();
-passed += await LocalAriaStartupTests.Run();
-Console.WriteLine($"{passed} tests passed.");
+AnimeSourcesTests.Run();
+LibraryTests.Run();
+PlaybackTests.Run();
+MediaTests.Run();
+FfmpegDownloadTests.Run();
+await CategoryTests.Run();
+await EnrichTests.Run();
+await AiResearchTests.Run();
+await SubscriptionAutofillTests.Run();
+await LocalAriaStartupTests.Run();
+return TestRunner.Summary();

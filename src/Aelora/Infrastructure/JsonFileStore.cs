@@ -9,7 +9,7 @@ namespace Aelora.Infrastructure;
 public abstract class JsonFileStore<T> where T : class, new()
 {
     // Compact: these files are rewritten often.
-    private static readonly JsonSerializerOptions Json = new(StateStore.Json) { WriteIndented = false };
+    private static readonly JsonSerializerOptions Json = new(StateStore.Storage) { WriteIndented = false };
     private readonly object gate = new();
     private readonly string file;
     private T state;
@@ -48,10 +48,12 @@ public abstract class JsonFileStore<T> where T : class, new()
         lock (gate) return query(state);
     }
 
-    public void Update(Action<T> update) => Replace(s => { update(s); return s; });
+    public void Update(Action<T> update) => Commit(s => { update(s); return s; });
 
     /// <summary>Builds the next state from a private copy of the current one and persists it atomically.</summary>
-    public T Replace(Func<T, T> build)
+    public T Replace(Func<T, T> build) => Clone(Commit(build));
+
+    private T Commit(Func<T, T> build)
     {
         lock (gate)
         {
@@ -59,8 +61,7 @@ public abstract class JsonFileStore<T> where T : class, new()
             var temp = file + ".tmp";
             File.WriteAllText(temp, JsonSerializer.Serialize(next, Json));
             AtomicFile.Replace(temp, file);
-            state = next;
-            return Clone(next);
+            return state = next;
         }
     }
 

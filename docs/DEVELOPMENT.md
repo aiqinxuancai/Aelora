@@ -24,10 +24,11 @@ Aelora 此前名为 Aria2Fast Web，源自桌面项目 [Aria2Fast](https://githu
     npx playwright install chromium
     node smoke.cjs
 
-- 核心测试不需要额外的测试框架；接口测试用本地 HTTP fixtures 模拟 RPC、Mikan 和 AI 服务。
+- 核心测试不需要额外的测试框架（`tests/Aelora.Tests/TestRunner.cs`）：某项失败时报告异常并继续运行其余测试，最后汇总，有失败时退出码为 1。在 `--` 后传入名称片段只运行名称包含它的测试，例如 `dotnet run --project tests/Aelora.Tests -c Release --no-build -- Mikan 评析`。同一文件中的测试共享准备工作，有的依赖前面的测试，因此单独运行可能失败而整体运行通过。
+- 接口测试用本地 HTTP fixtures 模拟 RPC、Mikan 和 AI 服务。`tests/integration.py` 是入口，夹具与启动在 `integration_harness.py`，检查按功能分在 `integration_subscriptions.py`、`integration_anime.py` 和 `integration_library.py`；其他测试脚本仍从 `integration` 导入 `start_app` 等。
 - 发行 CI 还会用 `tests/integration.py --real-aria` 和 `tests/real_downloads.py`，验证捆绑的 aria2 能真实下载，以及会话恢复、Torrent 和 Metalink。
 - 常规 CI 运行 `tests/browser/real.cjs`，通过模拟手机浏览器下载并校验取回的文件。Docker CI 验证容器启动、认证和本地 RPC。
-- 测试截图输出到 `artifacts/screenshots`。实测命令、结果和未验证范围见 [TESTING.md](TESTING.md)，功能迁移差异见 [FEATURES.md](FEATURES.md)。
+- 测试截图输出到 `artifacts/screenshots`。实测命令、结果和未验证范围见 [测试记录](dev/TESTING.md)，功能迁移差异见 [功能迁移对照](dev/FEATURES.md)。
 
 ## README 截图
 
@@ -50,10 +51,39 @@ README 中的截图由真实前端配合演示数据生成，作品名、海报�
 
 流程使用仓库自带的 `GITHUB_TOKEN`，声明了 `packages:write` 和 `contents:write`；组织策略仍需允许发布 Packages 和 Release。首次公开镜像时，可能需要在 GHCR 包设置中调整可见性。
 
-桌面发行包的发布方式（单文件、为何不用 Native AOT）见 [桌面集成](DESKTOP.md)。
+## 桌面发行包
+
+在 Windows .NET 10 下实际尝试 Native AOT 编译，出现 JSON 反射及 Aliyun OSS SDK AOT/裁剪警告。产物启动时在 `StateStore.Clone` 抛出 `Reflection-based serialization has been disabled for this application`，当前代码不能直接可靠地 AOT 发布。
+
+桌面 Release 改用 `Properties/PublishProfiles/Desktop.pubxml`：自包含单文件、不裁剪、不开启 AOT，运行无需另装 .NET；Windows 目标同时设为 `WinExe`（无控制台黑框）并嵌入多尺寸应用图标。原生运行时依赖由单文件自动解压。`wwwroot`、配置文件、aria2 及其动态库和许可证仍随压缩包提供，因此“单文件”指 Web 主程序，不是整个下载器只有一个文件。
+
+```sh
+dotnet publish src/Aelora -c Release -r win-x64 -p:PublishProfile=Desktop -o artifacts/publish
+```
+
+macOS 使用 `osx-x64` 或 `osx-arm64`，并以 `-p:IncludeNativeLibrariesForSelfExtract=false` 发布 DMG 的主程序。Docker 使用常规框架依赖发布。
+
+Release 对各平台的发布产物运行接口、下载和端口冲突测试。`tests/desktop_startup.py` 连续占用两个端口，验证最终地址、静态文件、单实例防多开及关闭桌面功能时的 API 拒绝行为。桌面 UI 测试模拟系统操作，不修改测试机器的自启和桌面。
+
+macOS 打包时先运行 `scripts/bundle-macos.py` 准备平铺发布目录中的 `aria2/`，再由 `scripts/bundle-macos-app.py` 生成签名后的应用和 DMG。启用 Developer ID 签名和公证需要同时配置 GitHub Actions Secrets：`MACOS_CERT_P12`（Base64 的证书和私钥）、`MACOS_CERT_PASSWORD`、`APPLE_TEAM_ID`、`APPLE_NOTARY_KEY`（Base64 的 `.p8`）、`APPLE_NOTARY_KEY_ID` 和 `APPLE_NOTARY_ISSUER_ID`。全部留空时使用 ad-hoc 签名。
+
+`tests/macos_app.py <app> <dmg>` 挂载镜像并验证签名、从临时安装位置启动、下载、退出和会话恢复。存在 Aqua 登录会话时同时检查 LaunchServices 和菜单栏状态。
 
 ## 代码规范
 
 源代码按项目规范使用 CRLF，C# 文件为 UTF-8 BOM；Shell、Dockerfile 与 workflow 使用适合 Linux 执行的 LF。
 
+前端（`src/Aelora/wwwroot/js` 与 CSS）用 Prettier 格式化，配置在 `.prettierrc.json`，CI 会检查：
+
+    npx prettier@3.10.3 --write "src/Aelora/wwwroot/js/*.js" "src/Aelora/wwwroot/*.css"
+
+页面中的 HTML 用 `core.js` 的 `html` 模板标签构建：`${value}` 按 `esc()` 转义，只有本身就是标记的值（另一个 `html` 结果，或返回标记的辅助函数）才用 `${raw(value)}` 原样插入。来自服务器、订阅源、文件名或用户输入的文字不要放进 `raw()`。`html` 返回普通字符串，所以嵌套的模板也要用 `raw()`，例如 `` html`<ul>${raw(items.map(x => html`<li>${x}</li>`).join(''))}</ul>` ``。不要把局部变量或参数命名为 `html` 或 `raw`，以免遮蔽这两个函数。
+
 许可证见 [LICENSE.txt](../LICENSE.txt)，第三方组件归属见 [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)。
+
+## 内部文档
+
+- [测试记录](dev/TESTING.md)：每次改动的实测命令、结果和未验证范围
+- [功能迁移对照](dev/FEATURES.md)：与原桌面版的功能对照和验证范围
+- [macOS 桌面体验改进计划](dev/MACOS-PLAN.md)：DMG、菜单栏与签名公证的设计记录和真机验证清单
+- [多动漫下载源接入规划](dev/ANIME-SOURCES-PLAN.md)：搜索源与 Torznab 的设计记录，日历源（第 3 阶段）尚未实施

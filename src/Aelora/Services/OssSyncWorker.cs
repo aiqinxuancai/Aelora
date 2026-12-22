@@ -12,7 +12,7 @@ public sealed class OssSyncWorker(StateStore store, BackupService backup, ILogge
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
-            var options = store.Read().Settings.Oss;
+            var options = store.Query(s => s.Settings.Oss);
             if (!options.AutoSync || DateTimeOffset.UtcNow < next) continue;
             next = DateTimeOffset.UtcNow.AddMinutes(Math.Clamp(options.IntervalMinutes, 1, 1440));
             try

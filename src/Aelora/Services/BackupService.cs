@@ -51,23 +51,26 @@ public sealed class BackupService(StateStore store)
     }
     private (OssClient Client, OssSettings Options) Client()
     {
-        var options = store.Read().Settings.Oss;
+        var options = store.Query(s => s.Settings.Oss);
         Validation.HttpUrl(options.Endpoint);
         if (string.IsNullOrWhiteSpace(options.Bucket) || string.IsNullOrWhiteSpace(options.AccessKeyId) || string.IsNullOrWhiteSpace(options.AccessKeySecret)) throw new ArgumentException("请完整配置 OSS");
         return (new OssClient(options.Endpoint, options.AccessKeyId, options.AccessKeySecret), options);
     }
-    public object Upload()
+    public BackupUploadResult Upload()
     {
         var (client, options) = Client();
         using var stream = new MemoryStream(Export());
         client.PutObject(options.Bucket, options.ObjectKey, stream);
-        return new { ok = true };
+        return new(true);
     }
-    public object Download()
+    public BackupImportResult Download()
     {
         var (client, options) = Client();
         using var stream = client.GetObject(options.Bucket, options.ObjectKey).Content;
         using var reader = new StreamReader(stream, Encoding.UTF8);
-        return new { imported = Import(reader.ReadToEnd()) };
+        return new(Import(reader.ReadToEnd()));
     }
 }
+
+public sealed record BackupUploadResult(bool Ok);
+public sealed record BackupImportResult(int Imported);

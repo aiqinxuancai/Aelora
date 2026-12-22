@@ -1,0 +1,2 @@
+# Only the hand-written frontend is formatted; vendored libraries keep their upstream form.
+src/Aelora/wwwroot/vendor/

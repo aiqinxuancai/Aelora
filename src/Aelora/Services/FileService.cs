@@ -12,14 +12,14 @@ public sealed class FileService(StateStore store, AriaRpc rpc, AiService ai)
         if (index < 0 || index >= entries.Count) throw new FileNotFoundException("文件索引不存在");
         var path = entries[index]!["path"]!.ToString();
         if (!File.Exists(path)) throw new FileNotFoundException("原文件不存在或已被整理移动");
-        return Validation.LocalFile(store.Read().Settings.DownloadDirectory, path);
+        return Validation.LocalFile(store.Query(s => s.Settings.DownloadDirectory), path);
     }
     public async Task<List<string>> Files(string gid, CancellationToken ct)
     {
         var status = await rpc.Call("tellStatus", [gid], "local", ct);
         if (status["status"]?.ToString() != "complete") throw new ArgumentException("仅可整理已完成的本地任务");
         return status["files"]!.AsArray().Select(x => x!["path"]!.ToString()).Where(File.Exists)
-            .Select(path => Validation.LocalFile(store.Read().Settings.DownloadDirectory, path)).ToList();
+            .Select(path => Validation.LocalFile(store.Query(s => s.Settings.DownloadDirectory), path)).ToList();
     }
     public async Task<List<RenameItem>> Preview(string gid, CancellationToken ct) => await ai.Rename((await Files(gid, ct)).Select(Path.GetFileName)!, ct);
     public async Task<int> Apply(string gid, List<RenameItem> changes, CancellationToken ct)

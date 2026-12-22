@@ -12,8 +12,8 @@ public static class ConfigurationEndpoints
     {
         api.MapGet("/state", (StateStore store, LocalAriaService local, SubscriptionService subs, DesktopService desktop, UpdateService updates, IConfiguration config) =>
         {
-            var s = store.Read();
-            return new { s.Nodes, s.SelectedNodeId, s.Settings, s.Notices, desktop = desktop.Status(), local = new { local.Running, local.Error }, trackers = s.Trackers, checking = subs.Checking, auth = AuthEndpoints.Status(store, config), update = updates.Status() };
+            var (nodes, selectedNodeId, settings, notices, trackers) = store.Query(s => (s.Nodes, s.SelectedNodeId, s.Settings, s.Notices, s.Trackers));
+            return new { nodes, selectedNodeId, settings, notices, desktop = desktop.Status(), local = new { local.Running, local.Error }, trackers, checking = subs.Checking, auth = AuthEndpoints.Status(store, config), update = updates.Status() };
         });
         api.MapPut("/desktop/autostart", (DesktopStartup input, DesktopService desktop) => { desktop.SetAutoStart(input.Enabled); return desktop.Status(); });
         api.MapPost("/desktop/shortcut", async (DesktopService desktop, CancellationToken ct) => new { path = await desktop.CreateShortcut(ct) });
@@ -105,7 +105,7 @@ public static class ConfigurationEndpoints
         // With AI titles on, the tests show what the AI makes of a long release name; an AI failure is reported and the test still sent.
         async Task<(DownloadCompletion Sample, string? AiTitle, string? AiError)> Sample(StateStore store, BackgroundWorker worker, CancellationToken ct)
         {
-            if (!store.Read().Settings.AiPushTitle) return (notificationSample, null, null);
+            if (!store.Query(s => s.Settings.AiPushTitle)) return (notificationSample, null, null);
             var sample = new DownloadCompletion(PushTitles.Sample, "256 MB");
             try
             {
@@ -171,8 +171,8 @@ public static class ConfigurationEndpoints
         api.MapPost("/backup/import", async (HttpRequest request, BackupService backup, CancellationToken ct) =>
         {
             using var reader = new StreamReader(request.Body);
-            return new { imported = backup.Import(await reader.ReadToEndAsync(ct)) };
+            return new BackupImportResult(backup.Import(await reader.ReadToEndAsync(ct)));
         });
-        api.MapPost("/backup/oss/{action}", (string action, BackupService backup) => action switch { "upload" => backup.Upload(), "download" => backup.Download(), _ => throw new ArgumentException("无效操作") });
+        api.MapPost("/backup/oss/{action}", (string action, BackupService backup) => action switch { "upload" => (object)backup.Upload(), "download" => backup.Download(), _ => throw new ArgumentException("无效操作") });
     }
 }

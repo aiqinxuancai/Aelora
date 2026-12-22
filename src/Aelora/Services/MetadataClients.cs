@@ -11,7 +11,7 @@ public sealed class BangumiClient(StateStore store, HttpGateway http)
 {
     // Bangumi asks API clients to identify themselves.
     private const string UserAgent = "aiqinxuancai/Aelora (https://github.com/aiqinxuancai/Aelora)";
-    private string Root => store.Read().Settings.Library.BangumiApiUrl.TrimEnd('/');
+    private string Root => store.Query(s => s.Settings.Library.BangumiApiUrl).TrimEnd('/');
 
     /// <summary>Bangumi subject types: 2 is anime (including anime films), 6 live action (TV dramas and films).</summary>
     public static int[] Types(LibraryCategory category) => category switch { LibraryCategory.Series => [6, 2], LibraryCategory.Movie => [2, 6], _ => [2] };
@@ -143,7 +143,7 @@ public sealed class TmdbClient(StateStore store, HttpGateway http)
 
     private static List<string> Names(JsonNode? list) => (list as JsonArray ?? []).OfType<JsonObject>().Select(x => JsonText.String(x["name"])).Where(n => n.Length > 0).ToList();
     private static string Backdrop(JsonNode item) => JsonText.String(item["backdrop_path"]) is { Length: > 0 } path ? Backdrops + path : "";
-    private string Key => store.Read().Settings.TmdbApiKey;
+    private string Key => store.Query(s => s.Settings.TmdbApiKey);
     public bool Configured => !string.IsNullOrWhiteSpace(Key);
 
     /// <summary>First TV result for any of the terms, with the season's episode titles.</summary>

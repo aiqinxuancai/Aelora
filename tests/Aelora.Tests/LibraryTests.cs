@@ -12,10 +12,9 @@ static class LibraryTests
     static void Check(bool condition, string message = "Library assertion failed") { if (!condition) throw new Exception(message); }
     static void Throws<T>(Action action) where T : Exception { try { action(); } catch (T) { return; } throw new Exception("Expected " + typeof(T).Name); }
 
-    public static int Run()
+    public static void Run()
     {
-        var count = 0;
-        void Test(string name, Action action) { action(); count++; Console.WriteLine("PASS " + name); }
+        void Test(string name, Action action) => TestRunner.Test(name, action);
 
         Test("Release names: fansub, all-bracket, scene and Chinese styles", () =>
         {
@@ -176,9 +175,9 @@ static class LibraryTests
         });
         Test("Posters are stored only for JPEG, PNG, WebP and GIF data", () =>
         {
-            Check(LibraryService.ImageExtension([0xFF, 0xD8, 0xFF, 0xE0]) == ".jpg" && LibraryService.ImageExtension([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0]) == ".png");
-            Check(LibraryService.ImageExtension("RIFF\0\0\0\0WEBPVP8 "u8) == ".webp" && LibraryService.ImageExtension("GIF89a"u8) == ".gif");
-            Check(LibraryService.ImageExtension("<svg xmlns='http://www.w3.org/2000/svg'/>"u8) == null && LibraryService.ImageExtension([]) == null);
+            Check(LibraryArtwork.ImageExtension([0xFF, 0xD8, 0xFF, 0xE0]) == ".jpg" && LibraryArtwork.ImageExtension([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0]) == ".png");
+            Check(LibraryArtwork.ImageExtension("RIFF\0\0\0\0WEBPVP8 "u8) == ".webp" && LibraryArtwork.ImageExtension("GIF89a"u8) == ".gif");
+            Check(LibraryArtwork.ImageExtension("<svg xmlns='http://www.w3.org/2000/svg'/>"u8) == null && LibraryArtwork.ImageExtension([]) == null);
         });
 
         var temporary = Path.Combine(Path.GetTempPath(), "aelora-library-" + Guid.NewGuid().ToString("N"));
@@ -213,8 +212,8 @@ static class LibraryTests
                 var library = new LibraryStore(store);
                 var http = new HttpGateway(store);
                 using var memory = new MemoryCache(new MemoryCacheOptions());
-                var ai = new AiService(store, http);
-                var service = new LibraryService(store, library, new PlaybackStore(store), http, new MikanService(store, http, memory, ai, new MikanSites(store, http)), new BangumiClient(store, http), new TmdbClient(store, http), ai, new NfoWriter(store, library, NullLogger<NfoWriter>.Instance), NullLogger<LibraryService>.Instance);
+                var ai = new AiService(store, http, new AiCacheStore(store));
+                var service = TestServices.Library(store, library, new PlaybackStore(store), http, ai, memory);
                 var files = new JsonArray(
                     new JsonObject { ["path"] = Path.Combine(root, "作品", "[G] 作品 - 01.mkv"), ["selected"] = "true" },
                     new JsonObject { ["path"] = Path.Combine(root, "作品", "[G] 作品 - 01.ass"), ["selected"] = "true" },
@@ -228,6 +227,5 @@ static class LibraryTests
             });
         }
         finally { Directory.Delete(temporary, true); }
-        return count;
     }
 }

@@ -1,6 +1,6 @@
 # macOS 桌面体验改进计划
 
-> **状态（2026-12-02）**：已实现 DMG 安装、后台启动、菜单栏和凭据驱动的公证流程。最终发布选择为仅提供两种架构的 DMG，系统下限按各架构产物测量，默认下载目录保留在数据目录内。下面保留原始问题记录和阶段划分，发布操作见 [桌面集成](DESKTOP.md)，实测范围见 [测试记录](TESTING.md)。
+> **状态（2026-12-02）**：已实现 DMG 安装、后台启动、菜单栏和凭据驱动的公证流程。最终发布选择为仅提供两种架构的 DMG，系统下限按各架构产物测量，默认下载目录保留在数据目录内。下面保留原始问题记录和阶段划分，发布操作见 [桌面集成](../DESKTOP.md)，实测范围见 [测试记录](TESTING.md)。
 
 ## 目标
 
@@ -25,14 +25,14 @@
 | # | 问题 | 位置 | 影响 |
 | --- | --- | --- | --- |
 | P1 | 压缩包解压后每个文件都带 `com.apple.quarantine`：`Start.command`、主程序、`aria2c` 和每个 dylib 都会被单独检查。macOS 15 去掉了「右键 → 打开」的绕过办法；`aria2c` 由后台进程启动，被拦时用户可能看不到弹窗（待真机验证） | 发布流程 | 首次运行要放行好几次，aria2 可能直接启动失败 |
-| P2 | 发行包里没有 `.app`，第一次只能用终端启动 | [release.yml](../.github/workflows/release.yml) | 门槛高 |
-| P3 | 设置里生成的 `.app` 是 shell 脚本 `exec` 主程序，进程身份仍属于这个 bundle。再次双击时，LaunchServices 认为应用已经在运行，只会发 reopen 事件，不会启动新进程，于是「单实例时打开浏览器」的逻辑不会执行，双击没有反应（待真机验证）；另外这个 `.app` 没有图标 | [DesktopService.cs](../src/Aelora/Services/DesktopService.cs) `CreateShortcut` | 「再次双击打开界面」失效 |
-| P4 | 开机自启时 macOS 也会打开浏览器（只排除了 Windows），但设置页写的是「登录后隐藏窗口运行」 | [DesktopService.cs](../src/Aelora/Services/DesktopService.cs) `Started`、[desktop-settings.js](../src/Aelora/wwwroot/js/desktop-settings.js) | 每次登录都弹浏览器，与文案不符 |
-| P5 | 启动失败和「数据目录被占用」只在 Windows 上弹窗 | [Program.cs](../src/Aelora/Program.cs) 两处 `ShowErrorBox` | 通过 `.app` 或自启启动失败时，用户什么都看不到 |
-| P6 | 数据目录默认在程序目录下，程序常被放在 `~/Downloads`。`~/Downloads`、`~/Documents`、`~/Desktop` 受 TCC 管控，launchd 启动这些位置的程序、访问其中文件时经常报 `Operation not permitted` | [Program.cs](../src/Aelora/Program.cs)、[StateStore.cs](../src/Aelora/Infrastructure/StateStore.cs) | 开机自启可能悄悄失败（待真机验证） |
-| P7 | aria2 来自 `macos-15` 构建机上的 Homebrew，预编译包通常以 macOS 15 为最低版本；CI 只在 15 上运行过 `--version` | [bundle-macos.py](../scripts/bundle-macos.py) | macOS 14 及更早的系统很可能无法运行 aria2 |
+| P2 | 发行包里没有 `.app`，第一次只能用终端启动 | [release.yml](../../.github/workflows/release.yml) | 门槛高 |
+| P3 | 设置里生成的 `.app` 是 shell 脚本 `exec` 主程序，进程身份仍属于这个 bundle。再次双击时，LaunchServices 认为应用已经在运行，只会发 reopen 事件，不会启动新进程，于是「单实例时打开浏览器」的逻辑不会执行，双击没有反应（待真机验证）；另外这个 `.app` 没有图标 | [DesktopService.cs](../../src/Aelora/Services/DesktopService.cs) `CreateShortcut` | 「再次双击打开界面」失效 |
+| P4 | 开机自启时 macOS 也会打开浏览器（只排除了 Windows），但设置页写的是「登录后隐藏窗口运行」 | [DesktopService.cs](../../src/Aelora/Services/DesktopService.cs) `Started`、[desktop-settings.js](../../src/Aelora/wwwroot/js/desktop-settings.js) | 每次登录都弹浏览器，与文案不符 |
+| P5 | 启动失败和「数据目录被占用」只在 Windows 上弹窗 | [Program.cs](../../src/Aelora/Program.cs) 两处 `ShowErrorBox` | 通过 `.app` 或自启启动失败时，用户什么都看不到 |
+| P6 | 数据目录默认在程序目录下，程序常被放在 `~/Downloads`。`~/Downloads`、`~/Documents`、`~/Desktop` 受 TCC 管控，launchd 启动这些位置的程序、访问其中文件时经常报 `Operation not permitted` | [Program.cs](../../src/Aelora/Program.cs)、[StateStore.cs](../../src/Aelora/Infrastructure/StateStore.cs) | 开机自启可能悄悄失败（待真机验证） |
+| P7 | aria2 来自 `macos-15` 构建机上的 Homebrew，预编译包通常以 macOS 15 为最低版本；CI 只在 15 上运行过 `--version` | [bundle-macos.py](../../scripts/bundle-macos.py) | macOS 14 及更早的系统很可能无法运行 aria2 |
 | P8 | 没有菜单栏图标，后台运行时没有可见入口，退出只能进网页设置 | — | 不知道程序是否在运行，也不方便退出 |
-| P9 | `Start.command` 写死打印 `http://localhost:8080`，自动换端口后地址就不对了 | [start-macos.command](../scripts/start-macos.command) | 小问题，容易误导 |
+| P9 | `Start.command` 写死打印 `http://localhost:8080`，自动换端口后地址就不对了 | [start-macos.command](../../scripts/start-macos.command) | 小问题，容易误导 |
 | P10 | 数据目录的默认值在三处各自计算：`Program.cs` 的启动锁、`Program.cs` 的 DataProtection、`StateStore` | 同上 | 改默认位置时容易漏改，导致不一致 |
 
 ## 实施方案

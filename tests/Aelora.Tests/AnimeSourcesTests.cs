@@ -13,10 +13,9 @@ static class AnimeSourcesTests
     static string Key(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
     const string Hash = "0123456789abcdef0123456789abcdef01234567";
 
-    public static int Run()
+    public static void Run()
     {
-        var count = 0;
-        void Test(string name, Action action) { action(); count++; Console.WriteLine("PASS " + name); }
+        void Test(string name, Action action) => TestRunner.Test(name, action);
 
         Test("Torrent identity hashes the exact top-level info dictionary", () =>
         {
@@ -259,6 +258,5 @@ static class AnimeSourcesTests
             Check(nulls.AnimeSources.Torznab.Count == 0 && !nulls.AnimeSources.Nyaa.Enabled && nulls.AnimeSources.Dmhy.Enabled);
             Check(JsonSerializer.Deserialize<WebSettings>("{\"animeSources\":null}", StateStore.Json)!.AnimeSources.Nyaa.Enabled);
         });
-        return count;
     }
 }

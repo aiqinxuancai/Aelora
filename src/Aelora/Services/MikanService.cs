@@ -131,7 +131,7 @@ public sealed class MikanService(StateStore store, HttpGateway http, IMemoryCach
         if (hidden) groups.Add(new("全部字幕组", root + "/RSS/Bangumi?bangumiId=" + id));
         if (isDetail && ParsePoster(doc) is { } poster) cache.Set($"mikan-poster:{id}", (string?)poster, TimeSpan.FromDays(1));
         TmdbInfo? tmdb = null;
-        if (!string.IsNullOrWhiteSpace(store.Read().Settings.TmdbApiKey)) tmdb = await Tmdb(name, ct);
+        if (!string.IsNullOrWhiteSpace(store.Query(s => s.Settings.TmdbApiKey))) tmdb = await Tmdb(name, ct);
         var detail = new AnimeDetail(id, name, summary, groups, tmdb, null);
         cache.Set(key, detail, TimeSpan.FromMinutes(30));
         return await Enrich(detail, ct, generateAi);
@@ -183,7 +183,7 @@ public sealed class MikanService(StateStore store, HttpGateway http, IMemoryCach
         {
             if (cache.TryGetValue(key, out hit)) return hit;
             var data = await http.GetBytesAsync(await sites.Root(ct) + path, 4 * 1024 * 1024, ct);
-            hit = (data, LibraryService.ImageExtension(data) is { } extension ? LibraryService.ContentType(extension) : throw new InvalidDataException("Mikan 返回的不是图片"));
+            hit = (data, LibraryArtwork.ImageExtension(data) is { } extension ? LibraryArtwork.ContentType(extension) : throw new InvalidDataException("Mikan 返回的不是图片"));
             cache.Set(key, hit, new MemoryCacheEntryOptions { SlidingExpiration = TimeSpan.FromMinutes(30), AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(6) });
             return hit;
         }
@@ -192,7 +192,7 @@ public sealed class MikanService(StateStore store, HttpGateway http, IMemoryCach
 
     private async Task<AnimeDetail> Enrich(AnimeDetail detail, CancellationToken ct, bool generateAi)
     {
-        var settings = store.Read().Settings;
+        var settings = store.Query(s => s.Settings);
         var original = string.IsNullOrWhiteSpace(detail.Summary) ? detail.Tmdb?.Overview ?? "" : detail.Summary;
         var summary = ai.CachedTranslation(original) ?? original;
         if (generateAi && settings.TranslateSummary && summary == original && !string.IsNullOrWhiteSpace(original))
@@ -204,7 +204,7 @@ public sealed class MikanService(StateStore store, HttpGateway http, IMemoryCach
 
     private async Task<TmdbInfo?> Tmdb(string title, CancellationToken ct)
     {
-        var key = store.Read().Settings.TmdbApiKey;
+        var key = store.Query(s => s.Settings.TmdbApiKey);
         var url = "https://api.themoviedb.org/3/search/tv?language=zh-CN&query=" + Uri.EscapeDataString(title) + "&api_key=" + Uri.EscapeDataString(key);
         var json = JsonNode.Parse(await http.GetTextAsync(url, ct, useProxy: false));
         var result = json?["results"]?.AsArray().FirstOrDefault();

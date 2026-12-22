@@ -15,20 +15,20 @@ public static class LibraryEndpoints
             library.RequestScan(); // Metadata for new works is fetched in the background.
             return status;
         });
-        api.MapGet("/library/search", (string? q, LibraryCategory? category, LibraryService library, CancellationToken ct) => library.Search(q, category ?? LibraryCategory.Anime, ct));
+        api.MapGet("/library/search", (string? q, LibraryCategory? category, LibraryScraper scraper, CancellationToken ct) => scraper.Search(q, category ?? LibraryCategory.Anime, ct));
         api.MapGet("/library/{id}", (string id, LibraryService library) => library.Detail(id));
-        api.MapGet("/library/{id}/poster", (string id, HttpContext context, LibraryService library) =>
+        api.MapGet("/library/{id}/poster", (string id, HttpContext context, LibraryArtwork artwork) =>
         {
-            var path = library.PosterPath(id);
+            var path = artwork.PosterPath(id);
             // The URL carries a version, so the browser may keep posters instead of the API-wide no-store.
             context.Response.Headers.CacheControl = "private, max-age=604800";
-            return Results.File(path, LibraryService.ContentType(path), lastModified: File.GetLastWriteTimeUtc(path));
+            return Results.File(path, LibraryArtwork.ContentType(path), lastModified: File.GetLastWriteTimeUtc(path));
         });
-        api.MapGet("/library/{id}/fanart", (string id, HttpContext context, LibraryService library) =>
+        api.MapGet("/library/{id}/fanart", (string id, HttpContext context, LibraryArtwork artwork) =>
         {
-            var path = library.FanartPath(id);
+            var path = artwork.FanartPath(id);
             context.Response.Headers.CacheControl = "private, max-age=604800";
-            return Results.File(path, LibraryService.ContentType(path), lastModified: File.GetLastWriteTimeUtc(path));
+            return Results.File(path, LibraryArtwork.ContentType(path), lastModified: File.GetLastWriteTimeUtc(path));
         });
         api.MapPost("/library/{id}/match", (string id, MatchRequest input, LibraryService library, CancellationToken ct) => library.Match(id, input.BgmId, input.TmdbId, ct));
         api.MapPost("/library/{id}/refresh", (string id, LibraryService library, CancellationToken ct) => library.Refresh(id, ct));
@@ -39,7 +39,7 @@ public static class LibraryEndpoints
         });
         api.MapPost("/library/{id}/links", (string id, PlaybackService playback) => playback.SeriesLinks(id));
         api.MapPost("/library/{id}/recognize", (string id, LibraryService library, CancellationToken ct) => library.Recognize(id, ct));
-        api.MapPost("/library/{id}/ai-scrape", (string id, LibraryService library) => library.StartAiScrape(id));
+        api.MapPost("/library/{id}/ai-scrape", (string id, LibraryScraper scraper) => scraper.StartAiScrape(id));
         api.MapDelete("/library/{id}/numbers", (string id, LibraryService library, CancellationToken ct) => library.ResetNumbers(id, null, ct));
 
         api.MapGet("/library/episodes/{id}", (string id, PlaybackService playback) => playback.Player(id));
@@ -67,7 +67,7 @@ public static class LibraryEndpoints
         api.MapGet("/library/ffmpeg", async (bool? refresh, FfmpegService ffmpeg, FfmpegDownloader downloader, Infrastructure.StateStore store, CancellationToken ct) =>
         {
             var status = await ffmpeg.Status(ct, refresh == true);
-            return new { status.Available, status.Ffmpeg, status.Ffprobe, status.Version, status.Encoders, status.Error, enabled = store.Read().Settings.Library.Transcoding, download = downloader.Info() };
+            return new { status.Available, status.Ffmpeg, status.Ffprobe, status.Version, status.Encoders, status.Error, enabled = store.Query(s => s.Settings.Library.Transcoding), download = downloader.Info() };
         });
         api.MapPost("/library/ffmpeg/test", (EncoderRequest input, FfmpegService ffmpeg, CancellationToken ct) => ffmpeg.Test(input.Encoder, ct));
         api.MapPost("/library/ffmpeg/test-decode", (DecodeTestRequest? input, FfmpegService ffmpeg, CancellationToken ct) =>
@@ -77,7 +77,7 @@ public static class LibraryEndpoints
         api.MapGet("/library/ffmpeg/download", (FfmpegDownloader downloader) => downloader.Status);
         api.MapGet("/library/episodes/{id}/media", async (string id, MediaAnalyzer media, FfmpegService ffmpeg, Infrastructure.StateStore store, CancellationToken ct) =>
         {
-            var settings = store.Read().Settings.Library;
+            var settings = store.Query(s => s.Settings.Library);
             if (!settings.Transcoding) return Results.Ok(new { available = false, reason = "未启用转码" });
             var status = await ffmpeg.Status(ct);
             if (!status.Available) return Results.Ok(new { available = false, reason = status.Error });

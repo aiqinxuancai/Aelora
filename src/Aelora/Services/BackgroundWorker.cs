@@ -21,7 +21,7 @@ public sealed class BackgroundWorker(StateStore store, SubscriptionService subsc
                 if (DateTimeOffset.UtcNow >= nextCheck)
                 {
                     await subscriptions.Check(ct: stoppingToken);
-                    nextCheck = DateTimeOffset.UtcNow.AddMinutes(store.Read().Settings.SubscriptionIntervalMinutes);
+                    nextCheck = DateTimeOffset.UtcNow.AddMinutes(store.Query(s => s.Settings.SubscriptionIntervalMinutes));
                 }
                 await CheckCompletions(stoppingToken);
             }
@@ -32,7 +32,8 @@ public sealed class BackgroundWorker(StateStore store, SubscriptionService subsc
 
     private async Task CheckCompletions(CancellationToken ct)
     {
-        var snapshot = store.Read();
+        // Runs every few seconds, so it reads the shared state rather than a copy; changes go through store.Update.
+        var snapshot = store.Query(s => s);
         var pending = snapshot.Downloads.Where(x => !x.Notified).ToLookup(x => x.NodeId);
         var capture = SubscriptionDownloads.NeedsCapture(snapshot);
         var nodes = pending.Select(g => g.Key);
@@ -122,7 +123,7 @@ public sealed class BackgroundWorker(StateStore store, SubscriptionService subsc
 
     public async Task Push(string title, string description, CancellationToken ct)
     {
-        var settings = store.Read().Settings;
+        var settings = store.Query(s => s.Settings);
         if (string.IsNullOrWhiteSpace(settings.PushKey)) throw new ArgumentException("请设置 PushDeer Key");
         using var client = http.Create(useProxy: false);
         using var response = await client.PostAsync(Validation.HttpUrl(settings.PushEndpoint), new FormUrlEncodedContent(new Dictionary<string, string> { ["pushkey"] = settings.PushKey, ["text"] = title, ["desp"] = description, ["type"] = "text" }), ct);
@@ -155,7 +156,7 @@ public sealed class BackgroundWorker(StateStore store, SubscriptionService subsc
 
     public async Task PushBark(string title, string description, CancellationToken ct, string? url = null)
     {
-        var settings = store.Read().Settings;
+        var settings = store.Query(s => s.Settings);
         if (string.IsNullOrWhiteSpace(settings.BarkKey)) throw new ArgumentException("请设置 Bark 设备 Key");
         var endpoint = new UriBuilder(Validation.HttpUrl(settings.BarkEndpoint.Trim()));
         endpoint.Path = endpoint.Path.TrimEnd('/');

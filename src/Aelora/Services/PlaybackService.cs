@@ -15,7 +15,7 @@ public sealed class PlaybackService(StateStore store, LibraryStore library, Play
 
     private (string Root, List<LibraryFolders.Folder> Folders) Folders()
     {
-        var settings = store.Read().Settings;
+        var settings = store.Query(s => s.Settings);
         return (settings.DownloadDirectory, LibraryFolders.Resolve(settings.Library, settings.DownloadDirectory));
     }
 
@@ -25,7 +25,7 @@ public sealed class PlaybackService(StateStore store, LibraryStore library, Play
         return File.Exists(file) ? file : throw new FileNotFoundException("视频文件不存在，可能已被移动或删除，请重新扫描媒体库");
     }
 
-    public object Player(string id)
+    public PlayerView Player(string id)
     {
         var (episode, file) = Resolve(id);
         var (series, list) = Series(episode.SeriesId);
@@ -34,22 +34,20 @@ public sealed class PlaybackService(StateStore store, LibraryStore library, Play
         // Previous and next stay within the kind, so specials do not interrupt the main episodes.
         var previous = list.Take(index).LastOrDefault(e => e.Kind == episode.Kind);
         var next = list.Skip(index + 1).FirstOrDefault(e => e.Kind == episode.Kind);
-        return new
-        {
-            episode = LibraryService.EpisodeItem(episode, series.Metadata, progress),
-            series = new { series.Id, title = LibraryService.DisplayTitle(series), series.Season, series.Category, poster = LibraryService.PosterUrl(series) },
-            stream = $"/api/library/episodes/{id}/stream", type = ContentType(file),
-            subtitles = Subtitles.Find(file, episode.Number).Select((t, i) => new { index = i, t.Label, t.Language, t.Format, url = $"/api/library/episodes/{id}/subtitles/{i}" }),
-            danmaku = DanmakuSources.Find(file).Select(source => new { source.Label, source.Format, url = $"/api/library/episodes/{id}/danmaku/{source.Index}" }),
-            onlineDanmaku = OnlineDanmaku.Configured(store.Read().Settings.Library) ? $"/api/library/episodes/{id}/danmaku/online" : null,
-            previous = previous?.Id, next = next?.Id,
-            episodes = list.Select(e => LibraryService.EpisodeItem(e, series.Metadata, progress))
-        };
+        return new(
+            LibraryViews.EpisodeItem(episode, series.Metadata, progress),
+            new(series.Id, LibraryViews.DisplayTitle(series), series.Season, series.Category, LibraryViews.PosterUrl(series)),
+            $"/api/library/episodes/{id}/stream", ContentType(file),
+            Subtitles.Find(file, episode.Number).Select((t, i) => new PlayerSubtitle(i, t.Label, t.Language, t.Format, $"/api/library/episodes/{id}/subtitles/{i}")),
+            DanmakuSources.Find(file).Select(source => new PlayerDanmaku(source.Label, source.Format, $"/api/library/episodes/{id}/danmaku/{source.Index}")),
+            OnlineDanmaku.Configured(store.Query(s => s.Settings.Library)) ? $"/api/library/episodes/{id}/danmaku/online" : null,
+            previous?.Id, next?.Id,
+            list.Select(e => LibraryViews.EpisodeItem(e, series.Metadata, progress)));
     }
 
     private (LibrarySeries Series, List<LibraryEpisode> Episodes) Series(string seriesId) => library.Query(s =>
         (s.Series.FirstOrDefault(x => x.Id == seriesId) ?? throw new FileNotFoundException("作品不存在或已被移除"),
-         LibraryService.Ordered(s.Episodes.Where(e => e.SeriesId == seriesId)).ToList()));
+         LibraryViews.Ordered(s.Episodes.Where(e => e.SeriesId == seriesId)).ToList()));
 
     private Dictionary<string, PlaybackProgress> Progress(IEnumerable<LibraryEpisode> episodes) => playback.Query(p =>
         episodes.Where(e => p.Episodes.ContainsKey(e.Id)).ToDictionary(e => e.Id, e => p.Episodes[e.Id]));
@@ -112,27 +110,27 @@ public sealed class PlaybackService(StateStore store, LibraryStore library, Play
         });
     }
 
-    public object Link(string id)
+    public MediaLinkView Link(string id)
     {
         var (episode, file) = Resolve(id);
-        return new { url = MediaUrl(episode.Id, file), expiresAt = DateTimeOffset.UtcNow + MediaLinks.Lifetime };
+        return new(MediaUrl(episode.Id, file), DateTimeOffset.UtcNow + MediaLinks.Lifetime);
     }
 
     /// <summary>Signed links for a whole work, for an M3U playlist in an external player.</summary>
-    public object SeriesLinks(string seriesId)
+    public SeriesLinksView SeriesLinks(string seriesId)
     {
         var (series, list) = Series(seriesId);
         var folders = Folders();
-        var items = new List<object>();
+        var items = new List<EpisodeLinkView>();
         foreach (var episode in list)
         {
             string file;
             try { file = Locate(episode, folders); }
             catch (Exception ex) when (ex is FileNotFoundException or ArgumentException) { continue; }
-            var item = LibraryService.EpisodeInfo(series.Metadata, episode);
-            items.Add(new { episodeId = episode.Id, episode.Number, episode.Kind, title = item == null ? "" : item.NameCn.Length > 0 ? item.NameCn : item.Name, name = Path.GetFileName(file), url = MediaUrl(episode.Id, file) });
+            var item = LibraryViews.EpisodeInfo(series.Metadata, episode);
+            items.Add(new(episode.Id, episode.Number, episode.Kind, item == null ? "" : item.NameCn.Length > 0 ? item.NameCn : item.Name, Path.GetFileName(file), MediaUrl(episode.Id, file)));
         }
-        return new { series.Id, title = LibraryService.DisplayTitle(series), series.Season, expiresAt = DateTimeOffset.UtcNow + MediaLinks.Lifetime, episodes = items };
+        return new(series.Id, LibraryViews.DisplayTitle(series), series.Season, DateTimeOffset.UtcNow + MediaLinks.Lifetime, items);
     }
 
     // The file name only makes the link readable in players; the token alone selects the video.
@@ -160,3 +158,13 @@ public sealed class PlaybackService(StateStore store, LibraryStore library, Play
         _ => "application/octet-stream"
     };
 }
+
+public sealed record PlayerView(LibraryEpisodeView Episode, PlayerSeries Series, string Stream, string Type, IEnumerable<PlayerSubtitle> Subtitles,
+    IEnumerable<PlayerDanmaku> Danmaku, string? OnlineDanmaku, string? Previous, string? Next, IEnumerable<LibraryEpisodeView> Episodes);
+public sealed record PlayerSeries(string Id, string Title, int Season, LibraryCategory Category, string Poster);
+public sealed record PlayerSubtitle(int Index, string Label, string Language, string Format, string Url);
+public sealed record PlayerDanmaku(string Label, string Format, string Url);
+/// <summary>A signed address an external player can open without the login cookie.</summary>
+public sealed record MediaLinkView(string Url, DateTimeOffset ExpiresAt);
+public sealed record SeriesLinksView(string Id, string Title, int Season, DateTimeOffset ExpiresAt, List<EpisodeLinkView> Episodes);
+public sealed record EpisodeLinkView(string EpisodeId, double? Number, LibraryEpisodeKind Kind, string Title, string Name, string Url);

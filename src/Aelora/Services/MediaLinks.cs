@@ -26,5 +26,5 @@ public sealed class MediaLinks(IDataProtectionProvider provider, StateStore stor
         catch (Exception ex) when (ex is CryptographicException or FormatException) { return null; }
     }
 
-    private string PasswordVersion() => AuthEndpoints.Version(store.Read().PasswordHash)[..16];
+    private string PasswordVersion() => AuthEndpoints.Version(store.Query(s => s.PasswordHash))[..16];
 }

@@ -18,11 +18,10 @@ static class EnrichTests
 
     static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0];
 
-    public static async Task<int> Run()
+    public static async Task Run()
     {
-        var count = 0;
-        void Test(string name, Action action) { action(); count++; Console.WriteLine("PASS " + name); }
-        async Task TestAsync(string name, Func<Task> action) { await action(); count++; Console.WriteLine("PASS " + name); }
+        void Test(string name, Action action) => TestRunner.Test(name, action);
+        Task TestAsync(string name, Func<Task> action) => TestRunner.TestAsync(name, action);
 
         await TestAsync("DeepSeek search and fetch: bearer key (or the DeepSeek AI profile's), 128-character queries, summary as content, Markdown images", async () =>
         {
@@ -190,6 +189,5 @@ static class EnrichTests
             });
         }
         finally { Directory.Delete(temporary, true); }
-        return count;
     }
 }

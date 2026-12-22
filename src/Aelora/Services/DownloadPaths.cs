@@ -7,7 +7,7 @@ public sealed class DownloadPaths(StateStore store, AriaRpc rpc)
     public async Task<string> Default(string? nodeId, CancellationToken ct = default)
     {
         var node = rpc.Node(nodeId);
-        if (node.Id == "local") return store.Read().Settings.DownloadDirectory;
+        if (node.Id == "local") return store.Query(s => s.Settings.DownloadDirectory);
         if (!string.IsNullOrWhiteSpace(node.DownloadDirectory)) return node.DownloadDirectory;
         var options = await rpc.Call("getGlobalOption", nodeId: node.Id, ct: ct);
         return options["dir"]?.ToString() ?? "";

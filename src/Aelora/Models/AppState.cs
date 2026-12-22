@@ -13,8 +13,12 @@ public sealed class AppState
     public List<DownloadRecord> Downloads { get; set; } = [];
     public Dictionary<string, LocalSubscriptionDownload> LocalSubscriptionDownloads { get; set; } = [];
     public List<Notice> Notices { get; set; } = [];
-    public Dictionary<string, AiReview> Reviews { get; set; } = [];
-    public Dictionary<string, string> Translations { get; set; } = [];
+    /// <summary>Where AI reviews were kept before ai-cache.json. AiCacheStore moves them there at startup and clears this.</summary>
+    [JsonPropertyName("reviews"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, AiReview>? LegacyReviews { get; set; }
+    /// <summary>Where summary translations were kept before ai-cache.json, moved like <see cref="LegacyReviews"/>.</summary>
+    [JsonPropertyName("translations"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? LegacyTranslations { get; set; }
     public TrackerCache Trackers { get; set; } = new();
     public string PasswordHash { get; set; } = "";
 }
@@ -228,6 +232,14 @@ public sealed record AiReview(double? Score, string Review, DateTimeOffset Creat
     public int Version { get; init; }
 }
 public sealed record AiResearchSource(int Id, string Title, string Url, string Content);
+
+/// <summary>ai-cache.json: AI reviews, with the text of their sources, and summary translations.</summary>
+public sealed class AiCache
+{
+    public int SchemaVersion { get; set; } = 1;
+    public Dictionary<string, AiReview> Reviews { get; set; } = [];
+    public Dictionary<string, string> Translations { get; set; } = [];
+}
 public sealed record DownloadRecord(string NodeId, string Gid, string Name, DateTimeOffset AddedAt)
 {
     public bool Notified { get; set; }

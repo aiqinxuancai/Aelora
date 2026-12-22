@@ -7,11 +7,10 @@ static class CategoryTests
     static void Check(bool condition, string message = "Category assertion failed") { if (!condition) throw new Exception(message); }
     static void Throws<T>(Action action) where T : Exception { try { action(); } catch (T) { return; } throw new Exception("Expected " + typeof(T).Name); }
 
-    public static async Task<int> Run()
+    public static async Task Run()
     {
-        var count = 0;
-        void Test(string name, Action action) { action(); count++; Console.WriteLine("PASS " + name); }
-        async Task TestAsync(string name, Func<Task> action) { await action(); count++; Console.WriteLine("PASS " + name); }
+        void Test(string name, Action action) => TestRunner.Test(name, action);
+        Task TestAsync(string name, Func<Task> action) => TestRunner.TestAsync(name, action);
 
         Test("Movie names: title and year from folders and scene file names", () =>
         {
@@ -146,6 +145,5 @@ static class CategoryTests
             Check(fetched.SequenceEqual(["https://example.com/show"]), string.Join(",", fetched));
             Check(answer is { Source: "none", Title: "测试作品", Poster: "https://img.example.com/p.jpg", Reference: "" }, answer.ToString());
         });
-        return count;
     }
 }

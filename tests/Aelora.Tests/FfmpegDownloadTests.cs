@@ -7,10 +7,9 @@ static class FfmpegDownloadTests
     static void Check(bool condition, string message = "ffmpeg download assertion failed") { if (!condition) throw new Exception(message); }
     static void Throws<T>(Action action) where T : Exception { try { action(); } catch (T) { return; } throw new Exception("Expected " + typeof(T).Name); }
 
-    public static int Run()
+    public static void Run()
     {
-        var count = 0;
-        void Test(string name, Action action) { action(); count++; Console.WriteLine("PASS " + name); }
+        void Test(string name, Action action) => TestRunner.Test(name, action);
 
         Test("ffmpeg download: builds per system and processor", () =>
         {
@@ -100,6 +99,5 @@ static class FfmpegDownloadTests
             });
         }
         finally { Directory.Delete(temporary, true); }
-        return count;
     }
 }

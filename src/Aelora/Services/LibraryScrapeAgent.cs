@@ -208,7 +208,7 @@ public sealed class LibraryScrapeAgent(
         throw new InvalidOperationException("AI 在限定步数内没有给出结论");
     }
 
-    public static string? MediaType(byte[] data) => data.Length > ImageLimit ? null : LibraryService.ImageExtension(data) switch
+    public static string? MediaType(byte[] data) => data.Length > ImageLimit ? null : LibraryArtwork.ImageExtension(data) switch
     {
         ".jpg" => "image/jpeg", ".png" => "image/png", ".webp" => "image/webp", ".gif" => "image/gif", _ => null
     };

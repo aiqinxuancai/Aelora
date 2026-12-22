@@ -29,7 +29,7 @@ public sealed class DesktopService(IConfiguration config, StateStore store, Desk
     private string Agent => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "LaunchAgents", Label + ".plist");
     private string LegacyAgent => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "LaunchAgents", LegacyLabel + ".plist");
 
-    public object Status()
+    public DesktopStatus Status()
     {
         var available = Available;
         var autoStart = available && IsAutoStartEnabled();
@@ -37,10 +37,9 @@ public sealed class DesktopService(IConfiguration config, StateStore store, Desk
         var url = BrowserUrl;
         var tray = available && (OperatingSystem.IsWindows() || macTray?.Available == true);
         var dataDirectory = available ? store.DataDirectory : null;
-        var downloadDirectory = available ? store.Read().Settings.DownloadDirectory : null;
-        if (OperatingSystem.IsMacOS())
-            return new { available, autoStart, legacyAutoStart, url, tray, dataDirectory, downloadDirectory, platform = "macos", bundle = store.Paths.IsMacBundle };
-        return new { available, autoStart, legacyAutoStart, url, tray, dataDirectory, downloadDirectory };
+        var downloadDirectory = available ? store.Query(s => s.Settings.DownloadDirectory) : null;
+        var status = new DesktopStatus(available, autoStart, legacyAutoStart, url, tray, dataDirectory, downloadDirectory);
+        return OperatingSystem.IsMacOS() ? status with { Platform = "macos", Bundle = store.Paths.IsMacBundle } : status;
     }
 
     public void Started(IEnumerable<string> addresses)
@@ -281,7 +280,7 @@ public sealed class DesktopService(IConfiguration config, StateStore store, Desk
         RequireDesktop();
         var path = target switch
         {
-            "downloads" => store.Read().Settings.DownloadDirectory,
+            "downloads" => store.Query(s => s.Settings.DownloadDirectory),
             "data" => store.DataDirectory,
             _ => throw new ArgumentException("不支持的目录类型")
         };
@@ -304,4 +303,14 @@ public sealed class DesktopService(IConfiguration config, StateStore store, Desk
             lifetime.StopApplication();
         });
     }
+}
+
+public sealed record DesktopStatus(bool Available, bool AutoStart, bool LegacyAutoStart, string? Url, bool Tray, string? DataDirectory, string? DownloadDirectory)
+{
+    /// <summary>Only on macOS, which the settings page words differently.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Platform { get; init; }
+    /// <summary>Only on macOS: whether this is the .app from the DMG rather than an older flat package.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Bundle { get; init; }
 }

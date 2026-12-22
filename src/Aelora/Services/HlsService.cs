@@ -59,7 +59,7 @@ public sealed partial class HlsService(StateStore store, LibraryStore library, F
         public string Errors() { lock (errors) return string.Join('\n', errors); }
     }
 
-    public async Task<object> Create(string episodeId, HlsRequest request, CancellationToken ct)
+    public async Task<HlsSessionInfo> Create(string episodeId, HlsRequest request, CancellationToken ct)
     {
         if (request.Mode is not ("copy" or "transcode")) throw new ArgumentException("播放方式无效");
         var tools = await ffmpeg.Ready(ct) ?? throw new ArgumentException("未启用转码，或没有找到 ffmpeg");
@@ -71,7 +71,7 @@ public sealed partial class HlsService(StateStore store, LibraryStore library, F
         if (copy && info.Video.CodecString.Length == 0) throw new ArgumentException("浏览器无法解码这种画面编码，请使用转码");
         var audio = request.Audio is int wanted ? info.Audio.FirstOrDefault(a => a.Index == wanted) ?? throw new ArgumentException("音轨不存在")
             : info.Audio.FirstOrDefault(a => a.Default) ?? info.Audio.FirstOrDefault();
-        var settings = store.Read().Settings.Library;
+        var settings = store.Query(s => s.Settings.Library);
         if (!copy && !tools.Encoders.Contains(settings.VideoEncoder)) throw new ArgumentException("当前 ffmpeg 没有编码器 " + settings.VideoEncoder + "，请在设置中更换");
         if (request.Height is < 0 or > 4320) throw new ArgumentException("分辨率无效");
         var id = Convert.ToHexStringLower(Guid.NewGuid().ToByteArray())[..16];
@@ -96,11 +96,8 @@ public sealed partial class HlsService(StateStore store, LibraryStore library, F
                 LastRequested = double.IsFinite(request.Start) ? Math.Max(0, Array.FindLastIndex(starts, s => s <= request.Start + 0.001)) : 0
             };
             logger.LogInformation("HLS 会话 {Id}：{Mode} {File}", id, request.Mode, Path.GetFileName(file));
-            return new
-            {
-                id, playlist = $"/api/library/hls/{id}/index.m3u8", mode = request.Mode, segments = starts.Length, duration = info.Duration,
-                height = copy ? info.Video.Height : OutputHeight(plan), encoder = copy ? "copy" : settings.VideoEncoder, audioCopy = plan.AudioCopy, audio = audio?.Index
-            };
+            return new(id, $"/api/library/hls/{id}/index.m3u8", request.Mode, starts.Length, info.Duration,
+                copy ? info.Video.Height : OutputHeight(plan), copy ? "copy" : settings.VideoEncoder, plan.AudioCopy, audio?.Index);
         }
         catch { TryDelete(directory); throw; }
     }
@@ -241,7 +238,7 @@ public sealed partial class HlsService(StateStore store, LibraryStore library, F
     private void StartJob(Session session, int start)
     {
         StopJob(session);
-        var settings = store.Read().Settings.Library;
+        var settings = store.Query(s => s.Settings.Library);
         if (!session.Plan.Copy)
         {
             // Only transcodes count against the limit; remuxing costs little CPU.
@@ -421,3 +418,5 @@ public sealed partial class HlsService(StateStore store, LibraryStore library, F
 
     [GeneratedRegex(@"^[A-Za-z0-9._/\-]+$")] private static partial Regex SafePath();
 }
+
+public sealed record HlsSessionInfo(string Id, string Playlist, string Mode, int Segments, double Duration, int Height, string Encoder, bool AudioCopy, int? Audio);

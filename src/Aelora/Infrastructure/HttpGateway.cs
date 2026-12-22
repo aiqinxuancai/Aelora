@@ -11,7 +11,7 @@ public sealed class HttpGateway(StateStore store)
     /// </summary>
     public HttpClient Create(bool useProxy = true, int timeoutSeconds = 40, bool allowRedirect = true, bool useSystemProxy = true)
     {
-        var proxy = useProxy ? store.Read().Settings.ProxyUrl : "";
+        var proxy = useProxy ? store.Query(s => s.Settings.ProxyUrl) : "";
         var handler = new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All, AllowAutoRedirect = allowRedirect, UseProxy = useSystemProxy || proxy.Length > 0 };
         if (!string.IsNullOrWhiteSpace(proxy)) handler.Proxy = new WebProxy(Validation.HttpUrl(proxy));
         var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(timeoutSeconds), MaxResponseContentBufferSize = 16 * 1024 * 1024 };
