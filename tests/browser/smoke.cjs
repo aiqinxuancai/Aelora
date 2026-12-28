@@ -62,6 +62,7 @@ const root = path.resolve(__dirname, '../..');
     await require('./task-upload.cjs')(page);
     fs.mkdirSync(path.join(root, 'artifacts/screenshots'), { recursive: true });
     await page.screenshot({ path: path.join(root, 'artifacts/screenshots/desktop-light.png'), fullPage: true });
+    await require('./workspace.cjs')(page);
     await page.locator('[data-action=pause]').first().click();
     await page.locator('.badge.paused').waitFor();
     await page.locator('nav a[data-page=subscriptions]').click();
@@ -156,6 +157,12 @@ const root = path.resolve(__dirname, '../..');
     await page.locator('#feed-preview [data-confirm]').click();
     assert.equal((await (await checked).json()).submitted,1);
     await page.locator('.sub-card').filter({hasText:'立即下载测试'}).waitFor();
+    await page.locator('#sub-tabs [data-status=paused]').click();
+    assert.equal(await page.locator('.sub-card:not(.paused):visible').count(),0);
+    await page.locator('#sub-search').fill('浏览器订阅测试');
+    assert.equal(await page.locator('.sub-card:visible').count(),1);
+    await page.locator('#sub-search').fill('');
+    await page.locator('#sub-tabs [data-status=all]').click();
     await require('./subscription-manage.cjs')(page,info.fixture,info.data);
     await require('./subscription-autofill.cjs')(page,info.fixture);
     await page.locator('nav a[data-page=anime]').click();
@@ -335,6 +342,11 @@ const root = path.resolve(__dirname, '../..');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, 'overflow on '+tab);
       await page.screenshot({path:path.join(root,'artifacts/screenshots/mobile-'+tab+'.png'),fullPage:true});
     }
+    await page.setViewportSize({width:320,height:844});
+    assert(await page.evaluate(() => [...document.querySelectorAll('.settings-group .secondary-action')].every(
+      button => button.getBoundingClientRect().right <= button.closest('.settings-group').getBoundingClientRect().right
+    )), 'Settings actions must stay inside their section');
+    await page.setViewportSize({width:390,height:844});
     await page.locator('#theme-light + .theme-card').click();
     await page.reload();
     await page.locator('#theme-light + .theme-card').waitFor();

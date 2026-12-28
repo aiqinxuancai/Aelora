@@ -2,7 +2,7 @@
    行1：名称（最多两行）+ 状态
    行2：进度条（已完成任务隐藏）
    行3：百分比 · 已下载/总大小 · 速度 …… 操作按钮 */
-@media (max-width: 760px) {
+@container task-list (width < 780px) {
   #task-list .table-scroll {
     overflow: visible;
   }
@@ -17,12 +17,11 @@
     display: block;
   }
   #task-list tr {
-    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 8px;
-    padding: 10px 12px 10px 38px;
+    padding: 10px 12px;
     border-top: 1px solid var(--line);
   }
   #task-list td {
@@ -33,9 +32,9 @@
     line-height: 1.4;
   }
   #task-list td:first-child {
-    position: absolute;
-    left: 12px;
-    top: 11px;
+    flex: none;
+    align-self: flex-start;
+    margin: 1px 2px 0 0;
   }
   #task-list td:first-child input {
     width: 16px;
@@ -50,22 +49,28 @@
   #task-list td:nth-child(2) {
     order: 1;
     flex: 1 1 0;
+    align-self: flex-start;
+  }
+  #task-list .task-file {
+    display: block;
   }
   #task-list td:nth-child(2) .file-meta {
     display: none;
   }
   #task-list .task-name {
+    margin: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+    line-height: 1.35;
+  }
+  /* WebKit does not clamp the text of a native button itself. */
+  #task-list .task-name > span {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     line-clamp: 2;
-    max-width: 100%;
-    margin: 0;
-    white-space: normal;
     overflow: hidden;
-    overflow-wrap: anywhere;
-    font-size: 13px;
-    line-height: 1.35;
   }
   #task-list .badge {
     order: 2;
@@ -129,15 +134,6 @@
     order: 8;
     flex: 1 0 100%;
     color: var(--danger);
-    font-size: 11px;
-  }
-}
-@media (max-width: 760px) {
-  .top-actions .node-picker {
-    width: min(43vw, 185px);
-    height: 38px;
-    padding-left: 12px;
-    padding-right: 28px;
     font-size: 11px;
   }
 }

@@ -1,5 +1,17 @@
 # 实际测试记录
 
+## 2026-12-28 橙色主题、移动端下载列表与 README 截图
+
+| 检查 | 结果 |
+| --- | --- |
+| Release 构建和核心测试 | 0 个警告，0 个错误。139 项测试通过 |
+| 接口与播放 | `python tests/integration.py` 通过，覆盖订阅、媒体库、字幕、转封装、转码和 HLS 拖动 |
+| 界面回归 | `node tests/browser/smoke.cjs` 通过，覆盖今日放送、搜索快捷键、订阅筛选、主题切换、批量选择与刷新后保留焦点 |
+| 真实下载 | `node tests/browser/real.cjs` 在移动端提交本地 aria2 任务并取回 81,920 字节的测试文件。文件名和 SHA-256 校验通过 |
+| README 截图 | `node tests/browser/readme-screenshots.cjs` 完成 8 张截图。蜜柑返回本季 93 部作品，媒体库请求了 11 部作品的 Bangumi 资料。[数据来源和复现步骤](../DEVELOPMENT.md#readme-截图) |
+
+下载列表在 Playwright 的 Chromium 和 WebKit 下分别验证了 320、390、540、760、768、930、1024、1100、1440 像素宽度。检查标题始终单行，勾选区域、文件名和状态互不重叠，操作按钮留在列表内。WebKit 下把两行截断放到按钮内的文字元素上后，长文件名也能正确省略。测试使用浏览器模拟视口，未在实体手机上运行。
+
 ## 2026-12-21 结构整理：启动、媒体库、测试运行器与前端模板
 
 - `Program.cs` 的服务注册、中间件和启动参数解析分别移到 `Hosting/AeloraServices.cs`、`AeloraPipeline.cs` 和 `LaunchArguments.cs`，注册顺序（含托管服务的启动顺序）与中间件行为不变。`LibraryService` 拆出 `LibraryScraper`（资料与 AI 刮削）、`LibraryArtwork`（海报与背景图）和 `LibraryViews`（页面视图），从 760 行减到约 320 行。原来返回匿名 `object` 的 33 处改为带类型的记录。

@@ -3,6 +3,7 @@ import { autofillButton, bindAutofill } from './subscription-autofill.js';
 import {
   $,
   esc,
+  icon,
   state,
   api,
   toast,
@@ -23,6 +24,8 @@ import {
 } from './core.js';
 let list = [];
 let removeMenuListeners = () => {};
+let statusFilter = 'all';
+let query = '';
 function ago(value) {
   if (!value) return '尚未检查';
   const minutes = Math.floor((Date.now() - new Date(value)) / 60000);
@@ -32,7 +35,7 @@ function ago(value) {
   if (minutes < 43200) return Math.floor(minutes / 1440) + ' 天前检查';
   return time(value) + ' 检查';
 }
-// Mikan posters come at the thumbnail's own size (2x / 3x of its 46 px box, cropped to 2:3): a 400 px poster shrunk by the browser looks jagged.
+// Mikan posters come at the thumbnail's own size (cropped to 2:3): a 400 px poster shrunk by the browser looks jagged.
 const posterAttributes = url =>
   /^\/api\/anime\/\d+\/poster$/.test(url)
     ? 'src="' +
@@ -41,10 +44,10 @@ const posterAttributes = url =>
       esc(url) +
       '?w=96 96w, ' +
       esc(url) +
-      '?w=144 144w" sizes="(max-width: 760px) 40px, 46px"'
+      '?w=144 144w" sizes="(max-width: 760px) 56px, 72px"'
     : 'src="' + esc(url) + '"';
 function subscriptionCard(s, showNode) {
-  const id = esc(s.id);
+  const id = s.id;
   const submitted = s.history.filter(h => !h.skipped).length;
   const node = showNode ? state.config.nodes.find(n => n.id === s.nodeId)?.name || s.nodeId : '';
   const rules = [
@@ -57,41 +60,91 @@ function subscriptionCard(s, showNode) {
         ([label, value, regex]) =>
           html`<span class="sub-rule" title="${label}${raw(regex ? '（正则）' : '')}：${value}"><small>${label}${raw(regex ? ' .*' : '')}</small><span>${value}</span></span>`
       );
-  const meta = [
-    html`<span>已提交 <b>${submitted}</b></span>`,
-    html`<span title="最近检查：${time(s.lastChecked)}">${ago(s.lastChecked)}</span>`,
-    node ? html`<span title="下载节点">↓ ${node}</span>` : '',
-    ...extra
-  ].join('');
+  const meta = html`<span>已提交 <b>${submitted}</b></span>
+    <span title="最近检查：${time(s.lastChecked)}">${ago(s.lastChecked)}</span>
+    ${raw(node ? html`<span title="下载节点">${node}</span>` : '')}`;
   // Mikan's poster first, then the media library's; the image is removed when none loads.
   const poster = s.posters?.length
     ? html`<div class="sub-poster" aria-hidden="true"><img alt="" loading="lazy" data-poster="0" ${raw(posterAttributes(s.posters[0]))}></div>`
     : '';
-  return html`<article class="sub-card${raw(s.enabled ? '' : ' paused')}${raw(poster ? ' has-poster' : '')}" data-sub-id="${id}">${raw(poster)}<div class="sub-main"><div class="sub-title"><h3 title="${s.name + '\n' + maskSecrets(s.url)}">${s.name}</h3>${raw(s.enabled ? '' : '<span class="badge paused">已暂停</span>')}</div><div class="sub-meta">${raw(meta)}</div></div><div class="sub-actions"><button data-edit="${id}" aria-label="编辑：${s.name}" title="编辑">✎</button><details class="sub-more"><summary aria-label="${s.name}：更多操作" title="更多操作">⋯</summary><div class="sub-menu"><button data-history="${id}">查看历史</button><button data-check="${id}">立即检查</button><button data-redownload="${id}">重新下载全部</button><button data-toggle="${id}">${raw(s.enabled ? '暂停订阅' : '启用订阅')}</button><button data-delete="${id}" class="danger">删除订阅</button></div></details></div></article>`;
+  const status = !s.enabled ? '已暂停' : s.lastError ? '异常' : '追更中';
+  return html`<article class="sub-card${raw(s.enabled ? '' : ' paused')}${raw(poster ? ' has-poster' : '')}" data-sub-id="${id}">
+    ${raw(poster)}<div class="sub-placeholder" aria-hidden="true">${raw(icon('rss'))}</div>
+    <div class="sub-main">
+      <div class="sub-title"><h3 title="${s.name + '\n' + maskSecrets(s.url)}">${s.name}</h3></div>
+      <div class="sub-meta"><span class="sub-status ${s.enabled && s.lastError ? 'error' : ''}">${status}</span>${raw(meta)}</div>
+      <div class="sub-tags">${raw(extra.join('') || '<span class="sub-rule">全部发布</span>')}</div>
+    </div>
+    <div class="sub-actions"><button data-edit="${id}" aria-label="编辑：${s.name}" title="编辑">${raw(icon('edit'))}</button><details class="sub-more"><summary aria-label="${s.name}：更多操作" title="更多操作">${raw(icon('more'))}</summary><div class="sub-menu"><button data-history="${id}">查看历史</button><button data-check="${id}">立即检查</button><button data-redownload="${id}">重新下载全部</button><button data-toggle="${id}">${raw(s.enabled ? '暂停订阅' : '启用订阅')}</button><button data-delete="${id}" class="danger">删除订阅</button></div></details></div></article>`;
+}
+
+const statuses = [
+  ['all', '全部订阅', () => true],
+  ['active', '追更中', s => s.enabled && !s.lastError],
+  ['paused', '已暂停', s => !s.enabled],
+  ['error', '异常', s => s.enabled && !!s.lastError]
+];
+
+function filterCards() {
+  const match = statuses.find(([key]) => key === statusFilter)[2];
+  const keyword = query.trim().toLowerCase();
+  let count = 0;
+  document.querySelectorAll('#sub-tabs button').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.status === statusFilter));
+  });
+  document.querySelectorAll('.sub-grid .sub-card').forEach((card, i) => {
+    const s = list[i];
+    card.hidden = !match(s) || !s.name.toLowerCase().includes(keyword);
+    if (!card.hidden) count++;
+  });
+  $('#sub-no-matches').hidden = count > 0;
 }
 
 export async function subscriptions() {
   removeMenuListeners();
   list = await api('/subscriptions');
   if (state.page !== 'subscriptions') return;
-  const active = list.filter(s => s.enabled).length,
-    showNode = new Set(list.map(s => s.nodeId)).size > 1;
-  $('#content').innerHTML = html`${raw(
-    heading(
-      '我的订阅',
-      '每 ' +
-        state.config.settings.subscriptionIntervalMinutes +
-        ' 分钟自动检查' +
-        (list.length
-          ? ' · ' + active + ' 个追更中' + (list.length > active ? '，' + (list.length - active) + ' 个已暂停' : '')
-          : ''),
-      '<button id="check-subs">↻ 立即检查</button><button id="new-sub" class="primary">＋ 添加订阅</button>'
-    )
-  )}<div class="card-grid sub-grid">${raw(list.map(s => subscriptionCard(s, showNode)).join(''))}</div>${raw(
-    !list.length
-      ? html`<div class="panel">${raw(empty('开始你的第一份订阅', '添加 RSS 地址，或前往「发现番剧」选择喜欢的作品。', '◉'))}</div>`
-      : ''
-  )}`;
+  const showNode = new Set(list.map(s => s.nodeId)).size > 1;
+  const actions = html`<button class="with-icon" id="check-subs">${raw(icon('refresh'))}立即检查</button>
+    <button id="new-sub" class="with-icon primary">${raw(icon('plus'))}添加订阅</button>`;
+  const controls = html`<div class="sub-controls">
+    <div class="tabs" id="sub-tabs">${raw(
+      statuses
+        .map(
+          ([key, label, match]) =>
+            html`<button data-status="${key}">${label} <span>${list.filter(match).length}</span></button>`
+        )
+        .join('')
+    )}</div>
+    <label class="inline-search">${raw(icon('search'))}<input type="search" id="sub-search" class="search" placeholder="搜索订阅名称" aria-label="搜索订阅" value="${query}"></label>
+  </div>`;
+  $('#content').innerHTML =
+    html`${raw(heading('我的订阅', '每 ' + state.config.settings.subscriptionIntervalMinutes + ' 分钟自动检查，匹配后提交下载', actions))}
+    ${raw(list.length ? controls : '')}
+    <div class="sub-grid">${raw(list.map(s => subscriptionCard(s, showNode)).join(''))}</div>
+    <div class="panel" id="sub-no-matches">${raw(
+      list.length
+        ? empty('没有匹配的订阅', '试试其他订阅状态或关键词。', 'sleep')
+        : empty(
+            '还没有订阅',
+            '从番剧日历选择喜欢的作品和字幕组，或添加 RSS 地址。',
+            'star',
+            html`<a href="#anime" class="button primary">${raw(icon('anime'))}发现番剧</a>`
+          )
+    )}</div>`;
+  if (list.length) {
+    $('#sub-search').oninput = e => {
+      query = e.target.value;
+      filterCards();
+    };
+    $('#sub-tabs').onclick = e => {
+      const button = e.target.closest('button');
+      if (!button) return;
+      statusFilter = button.dataset.status;
+      filterCards();
+    };
+    filterCards();
+  }
   $('#content')
     .querySelectorAll('.sub-poster img')
     .forEach(img =>
@@ -114,7 +167,7 @@ export async function subscriptions() {
     run(async () => {
       showCheck(await api('/subscriptions/check', 'POST', {}));
       await subscriptions();
-    }, e.target);
+    }, e.currentTarget);
   $('#content')
     .querySelectorAll('[data-edit]')
     .forEach(b => (b.onclick = () => editSubscription(list.find(x => x.id === b.dataset.edit))));
@@ -175,7 +228,7 @@ export async function subscriptions() {
                       html`<div class="file-row"><span>${h.title}<br><small class="muted">${time(h.time)} · ${raw(h.skipped ? '首次检查跳过（未下载）' : '已提交下载')}</small></span></div>`
                   )
                   .join('')
-              : empty('暂无记录', '等待下一次订阅检查。', '◉')
+              : empty('暂无记录', '等待下一次订阅检查。', 'sleep')
           );
         })
     );
@@ -193,6 +246,11 @@ export async function subscriptions() {
   removeMenuListeners = () => {
     document.removeEventListener('click', closeMenus);
     document.removeEventListener('keydown', closeMenus);
+  };
+  state.leave = () => {
+    removeMenuListeners();
+    query = '';
+    statusFilter = 'all';
   };
 }
 
@@ -537,6 +595,10 @@ export function editSubscription(source = {}) {
     const payload = { ...s, ...data, ...regexOptions(form) };
     if (!(await preview(payload, true))) return;
     const saved = await api('/subscriptions', 'POST', payload);
+    if (!source.id) {
+      statusFilter = 'all';
+      query = '';
+    }
     rememberDirectory(data.nodeId, data.directory);
     closeModal();
     toast('订阅已保存');

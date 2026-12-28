@@ -1,4 +1,20 @@
-import { $, esc, state, api, run, toast, modal, closeModal, heading, empty, bytes, field, html, raw } from './core.js';
+import {
+  $,
+  icon,
+  esc,
+  state,
+  api,
+  run,
+  toast,
+  modal,
+  closeModal,
+  heading,
+  empty,
+  bytes,
+  field,
+  html,
+  raw
+} from './core.js';
 import {
   episodeLabel,
   episodeNumber,
@@ -85,11 +101,11 @@ async function wall(current) {
     home = !mode;
   const search = html`<input id="library-search" type="search" class="search" placeholder="搜索作品…" aria-label="搜索媒体库" value="${view.q}">`;
   const actions = s.enabled
-    ? html`${raw(home ? html`${raw(search)}<a class="button" href="#library/all">全部作品</a>` : '')}<button id="library-scan">↻ 扫描媒体目录</button>`
+    ? html`${raw(home ? html`${raw(search)}<a class="button" href="#library/all">全部作品</a>` : '')}<button id="library-scan" class="with-icon">${raw(icon('refresh'))} 扫描媒体目录</button>`
     : '';
   $('#content').innerHTML = html`${raw(
     (home ? '' : '<a class="back-link" href="#library">← 媒体库</a>') +
-      heading(view.fromLabel, home ? '下载完成的视频自动整理成海报墙，点开就能播放。' : '', actions)
+      heading(view.fromLabel, home ? '浏览已入库的番剧、剧集和电影' : '', actions)
   )}<div id="library-body"></div>`;
   if (!s.enabled) {
     $('#library-body').innerHTML =
@@ -163,7 +179,7 @@ function shelves() {
       empty(
         '媒体库还是空的',
         '下载完成的视频会自动出现在这里。下载目录和其他媒体目录里已有的视频，点右上角「扫描媒体目录」即可整理。',
-        '▷'
+        'tv'
       )
     )}</div>`;
     return;
@@ -172,7 +188,7 @@ function shelves() {
     const found = visible(all, 'all');
     box.innerHTML = found.length
       ? html`<div class="anime-grid library-grid">${raw(found.map(card).join(''))}</div>`
-      : empty('没有找到作品', '换个关键词试试，原名和文件夹名也能搜到。', '▷');
+      : empty('没有找到作品', '换个关键词试试，原名和文件夹名也能搜到。', 'tv');
     return;
   }
   // Redrawing while posters arrive keeps each shelf where it was scrolled to.
@@ -237,7 +253,7 @@ function tile(kind) {
       .slice(0, 3)
       .map(s => html`<img loading="lazy" src="${s.poster}" alt="">`)
       .join('')
-  )}</div><strong>${CATEGORY[kind]}</strong><small>${list.length} 部作品</small></a>`;
+  )}</div><div class="tile-label"><strong>${CATEGORY[kind]}</strong><small>${list.length} 部作品</small></div></a>`;
 }
 
 /** Continue watching / up next: the backdrop when there is one, else the poster on a blurred copy of itself, else the title. */
@@ -252,7 +268,7 @@ function thumb(c) {
       ? html`<img loading="lazy" class="thumb-blur" src="${s.poster}" alt=""><img loading="lazy" class="thumb-poster" src="${s.poster}" alt="">`
       : '';
   const line = movie ? (started ? '看到 ' + clock(e.position) + ' / ' + clock(e.duration) : '电影') : episodeTitle(e);
-  return html`<a class="media-thumb" href="#play/${e.id}" title="${s.title + ' · ' + line}"><div class="thumb-art"><div class="poster-fallback"><strong>${s.title}</strong></div>${raw(art)}<i aria-hidden="true">▶</i>${raw(started ? html`<div class="library-progress"><i style="width:${percent(e)}%"></i></div>` : '')}</div><strong>${s.title}</strong><small>${line}</small></a>`;
+  return html`<a class="media-thumb" href="#play/${e.id}" title="${s.title + ' · ' + line}"><div class="thumb-art"><div class="poster-fallback"><strong>${s.title}</strong></div>${raw(art)}<i aria-hidden="true">${raw(icon('play'))}</i>${raw(started ? html`<div class="library-progress"><i style="width:${percent(e)}%"></i></div>` : '')}</div><strong>${s.title}</strong><small>${line}</small></a>`;
 }
 
 /** Links between the kinds, shown once the library holds more than one. */
@@ -303,7 +319,7 @@ function grid() {
       empty(
         mode === 'all' ? '媒体库还是空的' : '还没有' + CATEGORY[mode],
         '下载完成的视频会自动出现在这里；可以在 设置中心 → 媒体库 添加媒体目录并设置类别。',
-        '▷'
+        'tv'
       )
     )}</div>`;
     return;
@@ -311,7 +327,7 @@ function grid() {
   const items = visible(overview.series, mode);
   box.innerHTML = items.length
     ? html`<div class="anime-grid library-grid">${raw(items.map(card).join(''))}</div>`
-    : empty('没有符合条件的作品', '换个关键词或筛选条件试试。', '▷');
+    : empty('没有符合条件的作品', '换个关键词或筛选条件试试。', 'tv');
 }
 
 function card(s) {
@@ -388,7 +404,7 @@ function renderDetail(d) {
     !movie && s.watchedCount ? '已看 ' + s.watchedCount + ' 集' : '',
     ...(s.genres || []).slice(0, 4),
     s.studio,
-    bytes(s.size)
+    s.size == null ? null : bytes(s.size)
   ].filter(Boolean);
   const name = m ? (SOURCES[m.source] || m.source) + (m.sourceId ? ' #' + m.sourceId : '') : '';
   const source = m
@@ -441,7 +457,7 @@ function renderDetail(d) {
               ? html`<section class="panel episode-panel"><div class="panel-head"><h2>${raw(movie && kind === 'Episode' ? '视频文件' : label)}</h2><span class="muted">${list.length} 个视频</span></div><div class="episode-list">${raw(list.map(e => row(e, movie)).join(''))}</div></section>`
               : '';
           }).join('')
-        : html`<div class="panel">${raw(empty('没有视频', '这部作品的视频可能已被移动或删除。', '▷'))}</div>`
+        : html`<div class="panel">${raw(empty('没有视频', '这部作品的视频可能已被移动或删除。', 'tv'))}</div>`
     )}`;
   const summary = $('#library-summary');
   if (summary && summary.scrollHeight > summary.clientHeight + 4) {
@@ -529,8 +545,15 @@ function renderDetail(d) {
 function row(e, movie) {
   const pct = percent(e);
   const title = e.title || (e.number != null && !movie ? episodeLabel(e) : e.name);
-  const note = e.numberSource ? ' · ' + (e.numberSource === 'ai' ? 'AI 识别的集数' : '手动修改的集数') : '';
-  return html`<div class="episode-row${raw(e.watched ? ' watched' : '')}"><a class="episode-main" href="#play/${e.id}"><span class="episode-no">${raw(movie ? '▶' : esc(episodeNumber(e)))}</span><span class="episode-text"><strong>${title}</strong><small>${raw(title === e.name ? '' : esc(e.name) + ' · ')}${bytes(e.size)}${raw(e.airDate ? ' · ' + esc(e.airDate) : '')}${note}</small>${raw(resumable(e) && !e.watched ? html`<span class="progress"><span style="width:${pct}%"></span></span>` : '')}</span></a><div class="episode-actions"><button type="button" class="compact" data-watched="${e.id}" aria-pressed="${e.watched}">${raw(e.watched ? '✓ 已看' : '标为已看')}</button>${raw(externalMenu(e.id, e.name))}${raw(movie ? '' : html`<button type="button" class="compact" data-number="${e.id}">集数</button>`)}</div></div>`;
+  const meta = [
+    title !== e.name && e.name,
+    e.size != null && bytes(e.size),
+    e.airDate,
+    e.numberSource && (e.numberSource === 'ai' ? 'AI 识别的集数' : '手动修改的集数')
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return html`<div class="episode-row${raw(e.watched ? ' watched' : '')}"><a class="episode-main" href="#play/${e.id}"><span class="episode-no">${raw(movie ? '▶' : esc(episodeNumber(e)))}</span><span class="episode-text"><strong>${title}</strong><small>${meta}</small>${raw(resumable(e) && !e.watched ? html`<span class="progress"><span style="width:${pct}%"></span></span>` : '')}</span></a><div class="episode-actions"><button type="button" class="compact" data-watched="${e.id}" aria-pressed="${e.watched}">${raw(e.watched ? '✓ 已看' : '标为已看')}</button>${raw(externalMenu(e.id, e.name))}${raw(movie ? '' : html`<button type="button" class="compact" data-number="${e.id}">集数</button>`)}</div></div>`;
 }
 
 function editNumber(e, update) {

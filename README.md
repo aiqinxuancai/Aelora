@@ -1,12 +1,12 @@
 <div align="center">
 
-<img src="src/Aelora/wwwroot/logo.png" alt="Aelora" height="96">
+<img src="src/Aelora/wwwroot/art/mark.svg" alt="Aelora" height="96">
 
 # Aelora
 
-**好看又好用的 Aria2 网页面板**
+**用 Aria2 自动追番，从订阅新番到继续观看**
 
-下载管理 · 追番订阅 · 媒体库与在线播放 · AI 评析与刮削
+番剧日历 · 追番订阅 · 下载管理 · 媒体库与在线播放 · AI 评析与刮削
 
 [![Release](https://img.shields.io/github/v/release/aiqinxuancai/Aelora?style=flat-square)](https://github.com/aiqinxuancai/Aelora/releases)
 [![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ED?style=flat-square&logo=docker&logoColor=white)](https://github.com/aiqinxuancai/Aelora/pkgs/container/aelora)
@@ -15,23 +15,23 @@
 
 [功能](#功能) · [截图](#截图) · [快速开始](#快速开始) · [常见问题](#常见问题) · [文档](#文档)
 
-<img src="docs/images/downloads.png" alt="Aelora 下载任务界面" width="100%">
+<img src="docs/images/anime.png" alt="Aelora 番剧日历，按放送日查看本季番剧与最新集数" width="100%">
 
 </div>
 
 ## 功能
+
+### 📺 追番订阅
+
+- 在**番剧日历**按季度、星期浏览新番，查看热度和最新集数。配置 TMDB 后还可查看评分
+- 选择字幕组并订阅即可**自动追更**，也能添加其他 RSS 地址，用关键词或正则表达式过滤发布
+- **多源搜索**可同时查询 Mikan、ACG.RIP、Nyaa、动漫花园、末日动漫，也能接入 Prowlarr / Jackett。按 `/` 聚焦顶部搜索框，找到资源后可直接下载或创建订阅
 
 ### ⚡ 下载管理
 
 - 支持 HTTP、FTP、磁力链接、种子和 Metalink，可暂停、限速、挑选种子里要下载的文件
 - 同时连接多台 Aria2（本机、NAS、服务器），右上角一键切换
 - 下载完成推送到手机（PushDeer / Bark），可点通知直接播放
-
-### 📺 追番订阅
-
-- **番剧日历**：按季度、星期浏览新番，显示热度、更新集数和 TMDB 评分
-- **自动追更**：选好字幕组点「订阅」，新一集发布就自动下载；也能订阅任意 RSS，用关键词或正则过滤
-- **多源搜索**：一次搜遍 Mikan、ACG.RIP、Nyaa、动漫花园、末日动漫，还能接入 Prowlarr / Jackett；结果可直接下载，或一键转为订阅
 
 ### 🎬 媒体库与播放
 
@@ -52,35 +52,37 @@
 ### 📦 开箱即用
 
 - Docker、Windows、macOS 均内置 aria2，无需另外安装
-- 响应式界面，手机上同样顺手；浅色 / 深色主题跟随系统
+- 手机底部导航，桌面侧栏。浅色与深色主题可跟随系统，也可在右上角切换
 - 桌面版常驻托盘 / 菜单栏，支持开机自启和应用内一键更新
 
 ## 截图
 
+番剧日历、字幕组与发布信息来自[蜜柑计划](https://mikanime.tv/)，媒体库的海报和分集资料来自 [Bangumi](https://bgm.tv/subject/400602)。播放器展示[《葬送的芙莉莲》第 6 集官方剧照](https://frieren-anime.jp/story/1st/ep06/)。下载队列、订阅状态和观看进度为演示数据。[查看截图来源与生成方法](docs/DEVELOPMENT.md#readme-截图)
+
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/library.png" alt="媒体库首页"></td>
-    <td width="50%"><img src="docs/images/player.png" alt="在线播放"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>媒体库</b><br><sub>继续观看、接下来、最近添加</sub></td>
-    <td align="center"><b>在线播放</b><br><sub>记住进度，切换字幕与音轨</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/images/library-detail.png" alt="作品详情"></td>
-    <td width="50%"><img src="docs/images/anime.png" alt="发现番剧"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>作品详情</b><br><sub>海报、简介、分集标题与观看进度</sub></td>
-    <td align="center"><b>发现番剧</b><br><sub>按季度、星期浏览新番</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/images/anime-detail.png" alt="番剧详情与 AI 评析"></td>
+    <td width="50%"><img src="docs/images/anime-detail.png" alt="番剧简介与字幕组列表"></td>
     <td width="50%"><img src="docs/images/subscriptions.png" alt="我的订阅"></td>
   </tr>
   <tr>
-    <td align="center"><b>番剧详情</b><br><sub>TMDB 评分、AI 评析、一键订阅字幕组</sub></td>
-    <td align="center"><b>我的订阅</b><br><sub>自动追更，过滤规则一目了然</sub></td>
+    <td align="center"><b>番剧详情</b><br><sub>查看简介与更新，选择字幕组订阅</sub></td>
+    <td align="center"><b>我的订阅</b><br><sub>按名称或追更状态筛选，查看过滤规则</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/downloads.png" alt="下载任务界面"></td>
+    <td width="50%"><img src="docs/images/library.png" alt="深色主题下的媒体库"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>下载任务</b><br><sub>查看传输速度，搜索和批量管理任务</sub></td>
+    <td align="center"><b>媒体库</b><br><sub>继续观看，浏览最近添加的番剧和电影</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/library-detail.png" alt="葬送的芙莉莲作品详情"></td>
+    <td width="50%"><img src="docs/images/player.png" alt="葬送的芙莉莲第 6 集播放器"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>作品详情</b><br><sub>海报、简介、分集标题与观看进度</sub></td>
+    <td align="center"><b>在线播放</b><br><sub>切换剧集、设置弹幕、标记已看</sub></td>
   </tr>
   <tr>
     <td colspan="2"><img src="docs/images/mobile.png" alt="手机界面"></td>

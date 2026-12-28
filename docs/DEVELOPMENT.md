@@ -32,12 +32,23 @@ Aelora 此前名为 Aria2Fast Web，源自桌面项目 [Aria2Fast](https://githu
 
 ## README 截图
 
-README 中的截图由真实前端配合演示数据生成，作品名、海报、背景图、视频画面和评析内容均为虚构：
+完成上方的 Playwright 与 Chromium 安装后，在仓库根目录联网运行以下命令。
 
-    dotnet build -c Release
+    dotnet build Aelora.sln -c Release
     node tests/browser/readme-screenshots.cjs
 
-截图输出到 `docs/images`；设置 `SHOTS_OUT` 可以输出到其他目录预览。播放器截图需要 ffmpeg（在 PATH 中，或用 `FFMPEG` 指定 ffmpeg 可执行文件）把演示画面生成一段 24 分钟的 WebM。界面有明显变化时重新运行即可。
+脚本通过 `tests/integration.py --serve` 启动独立的临时实例，用 Playwright 打开项目页面。截图使用的番剧会随季度和源站更新。
+
+| 画面 | 数据和图片来源 |
+| --- | --- |
+| 番剧日历、番剧详情 | 通过 Aelora 的番剧接口请求[蜜柑计划](https://mikanime.tv/)的本季条目、海报、简介和更新集数 |
+| 下载任务、我的订阅 | 从蜜柑字幕组和 RSS 预览获取发布名称、大小及订阅源。队列、速度、过滤规则和订阅状态为演示数据 |
+| 媒体库、作品详情 | 从 [Bangumi](https://bgm.tv/subject/400602) 请求作品、海报、评分和分集资料。本地文件列表和观看进度为演示数据 |
+| 继续观看、播放器 | 对应集数的官方剧照取自[葬送的芙莉莲](https://frieren-anime.jp/story/1st/ep06/)、[孤独摇滚！](https://bocchi.rocks/tv/story/?id=04)、[夜晚的水母不会游泳](https://yorukura-anime.com/story/03.html)和[魔女之旅](https://majotabi.jp/#S6)。播放器以第 6 集剧照作为播放前封面 |
+
+截图脚本不创建真实订阅、不下载正片，也不需要 ffmpeg。首页和登录页的主题插画保存在 `src/Aelora/wwwroot/art`，仅用于界面装饰。
+
+设置 `MIKAN_TEST_URL` 可指定蜜柑站点，设置 `SHOTS_OUT` 可更改输出目录。脚本等待可见海报加载，全部 8 张截图成功后才写入目标目录，默认输出到 `docs/images`。网络或素材请求失败时，保留原截图，检查报错中的站点后重试。
 
 ## GitHub Actions 发布
 

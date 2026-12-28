@@ -17,6 +17,8 @@
   const media = matchMedia('(prefers-color-scheme: dark)');
   const apply = () => {
     document.documentElement.dataset.theme = theme === 'auto' ? (media.matches ? 'dark' : 'light') : theme;
+    document.querySelector('meta[name=theme-color]').content =
+      document.documentElement.dataset.theme === 'dark' ? '#17171d' : '#ffffff';
     document.documentElement.style.colorScheme = document.documentElement.dataset.theme;
     document.dispatchEvent(new CustomEvent('aelora-theme', { detail: document.documentElement.dataset.theme }));
   };

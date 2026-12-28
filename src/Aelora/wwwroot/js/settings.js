@@ -11,6 +11,7 @@ import {
   modal,
   closeModal,
   heading,
+  icon,
   field,
   check,
   bindForm,
@@ -22,12 +23,41 @@ import {
   raw
 } from './core.js';
 
+// Build the shortcuts from rendered sections, including desktop-only settings.
+function bindSectionLinks() {
+  const links = $('#settings-links');
+  const sections = [...document.querySelectorAll('#settings-form > .settings-section')];
+  links.innerHTML = sections
+    .map(section => html`<button type="button" aria-controls="${section.id}">${$('h2', section).textContent}</button>`)
+    .join('');
+  const buttons = [...links.querySelectorAll('button')];
+  buttons.forEach((button, i) => {
+    button.onclick = () => sections[i].scrollIntoView({ block: 'start' });
+  });
+  let active;
+  function highlight() {
+    const top = links.getBoundingClientRect().bottom + 40;
+    const index = sections.findLastIndex(section => section.getBoundingClientRect().top <= top);
+    const button = buttons[Math.max(index, 0)];
+    if (active === button) return;
+    active?.removeAttribute('aria-current');
+    active = button;
+    active.setAttribute('aria-current', 'location');
+    links.scrollLeft = active.offsetLeft - (links.clientWidth - active.offsetWidth) / 2;
+  }
+  highlight();
+  window.addEventListener('scroll', highlight, { passive: true });
+  state.leave = () => window.removeEventListener('scroll', highlight);
+}
+
 export async function settings() {
   await refreshConfig();
+  if (state.page !== 'settings') return;
+  state.leave?.();
   const s = state.config.settings;
   const auth = state.config.auth || { passwordRequired: false, managedByEnv: false };
   $('#content').innerHTML =
-    html`${raw(heading('设置中心', '连接你的设备，打造适合自己的下载工作空间。'))}<div class="settings-layout settings-single-page"><div class="settings-content"><form id="settings-form">${raw(generalSection(auth, state.config.update))}${raw(desktopSettings(state.config.desktop))}<section class="settings-section" id="nodes" data-section="nodes"><div class="section-header"><h2>下载节点</h2><p class="section-desc">管理本地和远程 Aria2 下载节点</p><button type="button" id="new-node" class="header-action">＋ 添加远程节点</button></div><div class="settings-group"><div class="nodes-list" id="nodes">${raw(
+    html`${raw(heading('设置中心'))}<div class="settings-single-page"><nav id="settings-links" aria-label="设置分区"></nav><div class="settings-content"><form id="settings-form">${raw(generalSection(auth, state.config.update))}${raw(desktopSettings(state.config.desktop))}<section class="settings-section" id="nodes" data-section="nodes"><div class="section-header"><h2>下载节点</h2><p class="section-desc">管理本地和远程 Aria2 下载节点</p><button type="button" id="new-node" class="header-action">＋ 添加远程节点</button></div><div class="settings-group"><div class="nodes-list">${raw(
       state.config.nodes
         .map(
           n =>
@@ -122,7 +152,7 @@ export async function settings() {
         'password',
         'autocomplete="off" placeholder="留空时使用 DeepSeek AI 接口的 Key"'
       )
-    )}${raw(field('Brave Search API Key', 'braveApiKey', s.braveApiKey, 'password', 'autocomplete="off"'))}${raw(field('Serper API Key', 'serperApiKey', s.serperApiKey, 'password', 'autocomplete="off"'))}${raw(field('SerpApi Key', 'serpApiKey', s.serpApiKey, 'password', 'autocomplete="off"'))}${raw(field('Tavily API Key', 'tavilyApiKey', s.tavilyApiKey, 'password', 'autocomplete="off"'))}</div><p class="hint">所选 AI 接口用于翻译、评析、订阅信息补全、文件整理与推送标题精简。TMDB 提供番剧元数据。评析可自主搜索、读取网页并调查原作，结果长期保存，切换模型后仍可查看。AI 评析与 AI 刮削的网络搜索默认使用 Keenable：不填 Key 时走免费接口（只发送检索词和应用名，请求次数受限），填写 Key 可提高额度。所选服务优先，失败时自动尝试其他可用服务（其余服务需要填写 Key）。网页正文抓取无需密钥，仅支持公开静态页面。</p></div></section><section class="settings-section" id="notification" data-section="notification"><div class="section-header"><h2>通知推送</h2><p class="section-desc">下载完成时接收即时通知</p></div><div class="settings-group"><h4>PushDeer 配置</h4><div class="form-grid">${raw(check('启用 PushDeer 下载完成推送', 'pushEnabled', s.pushEnabled))}${raw(field('PushDeer Key', 'pushKey', s.pushKey, 'password', 'autocomplete="off"'))}<div class="full">${raw(field('推送接口地址', 'pushEndpoint', s.pushEndpoint, 'url', 'required'))}</div></div><button type="button" id="test-push" class="secondary-action" style="margin-top:12px"><span>📮</span><div><strong>测试 PushDeer</strong><small>保存当前设置并发送测试通知</small></div></button></div><div class="settings-group"><h4>Bark 配置</h4><div class="form-grid">${raw(check('启用 Bark 下载完成推送', 'barkEnabled', s.barkEnabled))}${raw(field('Bark 设备 Key', 'barkKey', s.barkKey, 'password', 'autocomplete="off"'))}<div class="full">${raw(
+    )}${raw(field('Brave Search API Key', 'braveApiKey', s.braveApiKey, 'password', 'autocomplete="off"'))}${raw(field('Serper API Key', 'serperApiKey', s.serperApiKey, 'password', 'autocomplete="off"'))}${raw(field('SerpApi Key', 'serpApiKey', s.serpApiKey, 'password', 'autocomplete="off"'))}${raw(field('Tavily API Key', 'tavilyApiKey', s.tavilyApiKey, 'password', 'autocomplete="off"'))}</div><p class="hint">所选 AI 接口用于翻译、评析、订阅信息补全、文件整理与推送标题精简。TMDB 提供番剧元数据。评析可自主搜索、读取网页并调查原作，结果长期保存，切换模型后仍可查看。AI 评析与 AI 刮削的网络搜索默认使用 Keenable：不填 Key 时走免费接口（只发送检索词和应用名，请求次数受限），填写 Key 可提高额度。所选服务优先，失败时自动尝试其他可用服务（其余服务需要填写 Key）。网页正文抓取无需密钥，仅支持公开静态页面。</p></div></section><section class="settings-section" id="notification" data-section="notification"><div class="section-header"><h2>通知推送</h2><p class="section-desc">下载完成时接收即时通知</p></div><div class="settings-group"><h4>PushDeer 配置</h4><div class="form-grid">${raw(check('启用 PushDeer 下载完成推送', 'pushEnabled', s.pushEnabled))}${raw(field('PushDeer Key', 'pushKey', s.pushKey, 'password', 'autocomplete="off"'))}<div class="full">${raw(field('推送接口地址', 'pushEndpoint', s.pushEndpoint, 'url', 'required'))}</div></div><button type="button" id="test-push" class="secondary-action" style="margin-top:12px"><span>${raw(icon('check'))}</span><div><strong>测试 PushDeer</strong><small>保存当前设置并发送测试通知</small></div></button></div><div class="settings-group"><h4>Bark 配置</h4><div class="form-grid">${raw(check('启用 Bark 下载完成推送', 'barkEnabled', s.barkEnabled))}${raw(field('Bark 设备 Key', 'barkKey', s.barkKey, 'password', 'autocomplete="off"'))}<div class="full">${raw(
       field(
         'Bark 服务地址',
         'barkEndpoint',
@@ -130,7 +160,7 @@ export async function settings() {
         'url',
         'required placeholder="https://api.day.app/"'
       )
-    )}</div></div><p class="hint">从 Bark App 获取设备 Key。支持自建服务，只需填写服务地址，自动补上 /push。两个渠道可独立启用；测试通知不受开关限制。</p><button type="button" id="test-bark" class="secondary-action" style="margin-top:12px"><span>📮</span><div><strong>测试 Bark</strong><small>保存当前设置并发送测试通知</small></div></button></div><div class="settings-group"><h4>AI 精简标题</h4><div class="form-grid">${raw(check('用 AI 提取剧集名和集数作为推送标题', 'aiPushTitle', s.aiPushTitle))}</div><p class="hint">开启后，所选 AI 接口会从文件名和下载目录中提取中文作品名和集数，推送「葬送的芙莉莲 第2季 第05集」这样的简短标题，代替冗长的原始文件名；只有外文名时使用通行的中文译名。未配置 AI、识别失败或 30 秒内无响应时，仍按原文件名推送。开启后，测试按钮会用一个示例发布名演示效果。</p></div><div class="settings-group"><h4>推送中的播放链接</h4><div class="form-grid"><div class="full">${raw(
+    )}</div></div><p class="hint">从 Bark App 获取设备 Key。支持自建服务，只需填写服务地址，自动补上 /push。两个渠道可独立启用；测试通知不受开关限制。</p><button type="button" id="test-bark" class="secondary-action" style="margin-top:12px"><span>${raw(icon('check'))}</span><div><strong>测试 Bark</strong><small>保存当前设置并发送测试通知</small></div></button></div><div class="settings-group"><h4>AI 精简标题</h4><div class="form-grid">${raw(check('用 AI 提取剧集名和集数作为推送标题', 'aiPushTitle', s.aiPushTitle))}</div><p class="hint">开启后，所选 AI 接口会从文件名和下载目录中提取中文作品名和集数，推送「葬送的芙莉莲 第2季 第05集」这样的简短标题，代替冗长的原始文件名；只有外文名时使用通行的中文译名。未配置 AI、识别失败或 30 秒内无响应时，仍按原文件名推送。开启后，测试按钮会用一个示例发布名演示效果。</p></div><div class="settings-group"><h4>推送中的播放链接</h4><div class="form-grid"><div class="full">${raw(
       field(
         '外部访问地址',
         'publicUrl',
@@ -138,7 +168,7 @@ export async function settings() {
         'url',
         'placeholder="https://aelora.example.com（留空则不附带链接）"'
       )
-    )}</div></div><p class="hint">填写从手机等设备访问本站的地址（如反向代理后的域名）。本地下载的视频完成后，推送会附带播放页链接：Bark 点击通知直接打开，PushDeer 显示在正文中。若已设置访问密码，打开时需要登录。</p></div></section><section class="settings-section" id="backup" data-section="backup"><div class="section-header"><h2>备份与同步</h2><p class="section-desc">订阅数据的导入导出与云端同步</p></div><div class="settings-group"><h4>本地备份</h4><div class="backup-actions"><a href="/api/backup" download class="secondary-action"><span>↓</span><div><strong>导出订阅 JSON</strong><small>下载完整备份文件</small></div></a><button type="button" id="import-backup" class="secondary-action"><span>↑</span><div><strong>导入订阅数据</strong><small>从备份文件恢复</small></div></button></div><input type="file" id="backup-file" accept=".json" hidden></div><div class="settings-group"><h4>OSS 云端同步</h4><div class="form-grid">${raw(check('启用定时自动同步', 'ossAutoSync', s.oss.autoSync))}${raw(field('同步间隔（分钟）', 'ossIntervalMinutes', s.oss.intervalMinutes || 30, 'number', 'min="1" max="1440"'))}${raw(field('OSS Endpoint', 'ossEndpoint', s.oss.endpoint, 'url', 'placeholder="对象存储服务地址"'))}${raw(field('Bucket 名称', 'ossBucket', s.oss.bucket, 'text', 'placeholder="存储桶名称"'))}${raw(field('Access Key ID', 'ossAccessKeyId', s.oss.accessKeyId, 'text', 'placeholder="访问密钥 ID"'))}${raw(
+    )}</div></div><p class="hint">填写从手机等设备访问本站的地址（如反向代理后的域名）。本地下载的视频完成后，推送会附带播放页链接：Bark 点击通知直接打开，PushDeer 显示在正文中。若已设置访问密码，打开时需要登录。</p></div></section><section class="settings-section" id="backup" data-section="backup"><div class="section-header"><h2>备份与同步</h2><p class="section-desc">订阅数据的导入导出与云端同步</p></div><div class="settings-group"><h4>本地备份</h4><div class="backup-actions"><a href="/api/backup" download class="secondary-action"><span>${raw(icon('download'))}</span><div><strong>导出订阅 JSON</strong><small>下载完整备份文件</small></div></a><button type="button" id="import-backup" class="secondary-action"><span>${raw(icon('upload'))}</span><div><strong>导入订阅数据</strong><small>从备份文件恢复</small></div></button></div><input type="file" id="backup-file" accept=".json" hidden></div><div class="settings-group"><h4>OSS 云端同步</h4><div class="form-grid">${raw(check('启用定时自动同步', 'ossAutoSync', s.oss.autoSync))}${raw(field('同步间隔（分钟）', 'ossIntervalMinutes', s.oss.intervalMinutes || 30, 'number', 'min="1" max="1440"'))}${raw(field('OSS Endpoint', 'ossEndpoint', s.oss.endpoint, 'url', 'placeholder="对象存储服务地址"'))}${raw(field('Bucket 名称', 'ossBucket', s.oss.bucket, 'text', 'placeholder="存储桶名称"'))}${raw(field('Access Key ID', 'ossAccessKeyId', s.oss.accessKeyId, 'text', 'placeholder="访问密钥 ID"'))}${raw(
       field(
         'Access Key Secret',
         'ossAccessKeySecret',
@@ -146,8 +176,9 @@ export async function settings() {
         'password',
         'autocomplete="off" placeholder="访问密钥"'
       )
-    )}<div class="full">${raw(field('对象 Key', 'ossObjectKey', s.oss.objectKey, 'text', 'placeholder="备份文件在 OSS 中的路径"'))}</div></div><div class="backup-actions" style="margin-top:12px"><button type="button" id="oss-upload" class="secondary-action"><span>☁</span><div><strong>上传到 OSS</strong><small>覆盖云端备份</small></div></button><button type="button" id="oss-download" class="secondary-action"><span>⤓</span><div><strong>从 OSS 合并</strong><small>拉取并合并云端数据</small></div></button></div><p class="hint">备份包含订阅规则与历史记录，不包含密钥和密码。导入采用合并模式，跨设备需先匹配节点 ID。</p></div></section><div class="settings-footer"><span class="settings-dirty" hidden>有未保存的更改</span><button class="primary large" type="submit">保存所有设置</button></div></form></div></div>`;
+    )}<div class="full">${raw(field('对象 Key', 'ossObjectKey', s.oss.objectKey, 'text', 'placeholder="备份文件在 OSS 中的路径"'))}</div></div><div class="backup-actions" style="margin-top:12px"><button type="button" id="oss-upload" class="secondary-action"><span>${raw(icon('upload'))}</span><div><strong>上传到 OSS</strong><small>覆盖云端备份</small></div></button><button type="button" id="oss-download" class="secondary-action"><span>${raw(icon('download'))}</span><div><strong>从 OSS 合并</strong><small>拉取并合并云端数据</small></div></button></div><p class="hint">备份包含订阅规则与历史记录，不包含密钥和密码。导入采用合并模式，跨设备需先匹配节点 ID。</p></div></section><div class="settings-footer"><span class="settings-dirty" hidden>有未保存的更改</span><button class="primary large" type="submit">保存所有设置</button></div></form></div></div>`;
 
+  bindSectionLinks();
   bindDesktopSettings();
   // Theme setup
   const currentTheme = window.getTheme();
@@ -561,9 +592,9 @@ export async function settings() {
 }
 
 const THEMES = [
-  ['auto', '◐', '跟随系统'],
-  ['light', '☀', '浅色'],
-  ['dark', '☾', '深色']
+  ['auto', icon('auto'), '跟随系统'],
+  ['light', icon('sun'), '浅色'],
+  ['dark', icon('moon'), '深色']
 ];
 function generalSection(auth, update) {
   const themes = html`<div class="theme-selector" role="radiogroup" aria-label="外观主题">${raw(
@@ -594,7 +625,7 @@ const SOURCES = [
 function sourcesSection(s) {
   const sources = s.animeSources || {};
   const endpoints = sources.torznab || [];
-  return html`<section class="settings-section" id="sources" data-section="sources"><div class="section-header"><h2>资源搜索源</h2><p class="section-desc">「探索番剧 → 资源搜索」与番剧详情补源使用的下载站</p><button type="button" id="new-torznab" class="header-action">＋ 添加 Torznab</button></div><div class="settings-group"><h4>内置下载源</h4><div class="source-config-list"><div class="source-config">${raw(check('Mikan', 'src-mikan-enabled', sources.mikan?.enabled ?? true))}<small class="hint">番剧条目与字幕组资源；搜索时在结果上方列出匹配的番剧，点开可订阅字幕组</small><small class="hint">使用「下载设置 → Mikan 站点」中选中的站点</small></div>${raw(
+  return html`<section class="settings-section" id="sources" data-section="sources"><div class="section-header"><h2>资源搜索源</h2><p class="section-desc">「发现番剧 → 资源搜索」与番剧详情补源使用的下载站</p><button type="button" id="new-torznab" class="header-action">＋ 添加 Torznab</button></div><div class="settings-group"><h4>内置下载源</h4><div class="source-config-list"><div class="source-config">${raw(check('Mikan', 'src-mikan-enabled', sources.mikan?.enabled ?? true))}<small class="hint">番剧条目与字幕组资源；搜索时在结果上方列出匹配的番剧，点开可订阅字幕组</small><small class="hint">使用「下载设置 → Mikan 站点」中选中的站点</small></div>${raw(
     SOURCES.map(
       ([key, name, url, desc]) =>
         html`<div class="source-config">${raw(check(name, 'src-' + key + '-enabled', sources[key]?.enabled))}<small class="hint">${desc}</small><input name="src-${key}-baseUrl" type="url" aria-label="${name} 源站或镜像地址" placeholder="${url}" value="${sources[key]?.baseUrl === url ? '' : sources[key]?.baseUrl || ''}"></div>`
@@ -667,7 +698,7 @@ function librarySection(s) {
     ]
       .map(([v, n]) => html`<option value="${v}"${raw((l.maxHeight ?? 1080) === v ? ' selected' : '')}>${n}</option>`)
       .join('')
-  )}</select></label>${raw(field('同时转码的视频数', 'libraryMaxTranscodes', l.maxTranscodes || 2, 'number', 'min="1" max="8"'))}${raw(field('VAAPI 设备（Linux）', 'libraryVaapiDevice', l.vaapiDevice || '/dev/dri/renderD128', 'text'))}</div><div class="backup-actions" style="margin-top:12px"><button type="button" id="ffmpeg-detect" class="secondary-action"><span>🔍</span><div><strong>检测 ffmpeg</strong><small>保存设置并查找 ffmpeg 与 ffprobe</small></div></button><button type="button" id="ffmpeg-test" class="secondary-action"><span>⚡</span><div><strong>测试编码器</strong><small>用所选编码器转码 2 秒测试画面</small></div></button><button type="button" id="ffmpeg-decode-test" class="secondary-action"><span>🎞</span><div><strong>测试硬解</strong><small>用内置样片验证服务器硬件解码</small></div></button><button type="button" id="ffmpeg-download" class="secondary-action" disabled><span>⬇</span><div><strong>下载 ffmpeg</strong><small id="ffmpeg-download-note">正在读取适合本机的版本…</small></div></button></div><p id="ffmpeg-status" class="hint" role="status" aria-live="polite">正在检测 ffmpeg…</p><p id="ffmpeg-decode-status" class="hint pre" role="status" aria-live="polite" hidden></p><p class="hint">播放时先判断浏览器能否直接播放；不能时，画面编码浏览器支持就只转封装（几乎不占 CPU），否则转码为 H.264。没有 ffmpeg 时只能直接播放原文件或用外部播放器，也可以点「下载 ffmpeg」自动下载适合本机系统和处理器的静态版本（校验 SHA256 后保存到数据目录，Docker 中更新镜像后仍然保留）。硬件编码器需要对应的显卡驱动，Docker 中还要映射 /dev/dri 等设备；需要 VAAPI 时建议使用带 ffmpeg 的镜像。</p></div></section>`;
+  )}</select></label>${raw(field('同时转码的视频数', 'libraryMaxTranscodes', l.maxTranscodes || 2, 'number', 'min="1" max="8"'))}${raw(field('VAAPI 设备（Linux）', 'libraryVaapiDevice', l.vaapiDevice || '/dev/dri/renderD128', 'text'))}</div><div class="backup-actions" style="margin-top:12px"><button type="button" id="ffmpeg-detect" class="secondary-action"><span>${raw(icon('search'))}</span><div><strong>检测 ffmpeg</strong><small>保存设置并查找 ffmpeg 与 ffprobe</small></div></button><button type="button" id="ffmpeg-test" class="secondary-action"><span>${raw(icon('active'))}</span><div><strong>测试编码器</strong><small>用所选编码器转码 2 秒测试画面</small></div></button><button type="button" id="ffmpeg-decode-test" class="secondary-action"><span>${raw(icon('video'))}</span><div><strong>测试硬解</strong><small>用内置样片验证服务器硬件解码</small></div></button><button type="button" id="ffmpeg-download" class="secondary-action" disabled><span>${raw(icon('download'))}</span><div><strong>下载 ffmpeg</strong><small id="ffmpeg-download-note">正在读取适合本机的版本…</small></div></button></div><p id="ffmpeg-status" class="hint" role="status" aria-live="polite">正在检测 ffmpeg…</p><p id="ffmpeg-decode-status" class="hint pre" role="status" aria-live="polite" hidden></p><p class="hint">播放时先判断浏览器能否直接播放；不能时，画面编码浏览器支持就只转封装（几乎不占 CPU），否则转码为 H.264。没有 ffmpeg 时只能直接播放原文件或用外部播放器，也可以点「下载 ffmpeg」自动下载适合本机系统和处理器的静态版本（校验 SHA256 后保存到数据目录，Docker 中更新镜像后仍然保留）。硬件编码器需要对应的显卡驱动，Docker 中还要映射 /dev/dri 等设备；需要 VAAPI 时建议使用带 ffmpeg 的镜像。</p></div></section>`;
 }
 const CATEGORIES = [
   ['Anime', '番剧'],

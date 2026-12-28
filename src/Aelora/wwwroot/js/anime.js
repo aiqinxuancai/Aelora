@@ -1,4 +1,4 @@
-import { $, esc, state, api, toast, run, modal, closeModal, heading, empty, bytes, time, html, raw } from './core.js';
+import { $, esc, state, api, icon, run, modal, closeModal, empty, bytes, time, html, raw } from './core.js';
 import { editSubscription } from './subscriptions.js';
 import { addTask } from './downloads.js';
 import { bindAnimeReview } from './anime-review.js';
@@ -6,6 +6,7 @@ let cards = [];
 let search = '';
 let day = '全部';
 let badgeObserver;
+let calendarRequest = 0;
 // "calendar" browses Mikan; "search" queries the enabled download sources. Plain #anime always opens the calendar.
 let mode = 'calendar';
 // anime: Mikan bangumi matching the keyword, shown above the resource list ({q,items,error,expanded}; items is null while loading).
@@ -23,6 +24,7 @@ const finder = {
 const MAX_ROWS = 300;
 const ANIME_PREVIEW = 6;
 const weekdays = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
+const today = () => weekdays[(new Date().getDay() + 6) % 7];
 const dayOrder = value => {
   const index = weekdays.indexOf(value);
   return index < 0 ? 7 : index;
@@ -32,13 +34,37 @@ const todayBadge = (value, today) => (value === today ? '<span class="anime-toda
 export async function anime() {
   const params = new URLSearchParams(location.hash.split('?')[1] || '');
   mode = params.get('mode') === 'search' ? 'search' : 'calendar';
-  if (mode === 'search' && params.get('q') && params.get('q') !== finder.q) {
-    finder.q = params.get('q');
-    finder.title = '';
-    finder.results = null;
+  if (mode === 'calendar') {
+    day = params.get('day') === 'today' ? today() : '全部';
+    search = '';
+  } else if (params.get('q') && params.get('q') !== finder.q) {
+    Object.assign(finder, {
+      q: params.get('q'),
+      source: 'all',
+      category: '',
+      filter: '',
+      title: '',
+      results: null,
+      anime: null
+    });
   }
-  $('#content').innerHTML =
-    '<div class="anime-hero"><div class="eyebrow">DISCOVER YOUR NEXT FAVORITE</div><h1>新的故事，正在发生。</h1><p>从当季新番到心仪的续作，在这里发现、订阅，静待下一集。</p></div><div class="page-heading anime-heading"><div><div class="segmented" role="tablist" aria-label="浏览方式"><button type="button" role="tab" data-mode="calendar">番剧日历</button><button type="button" role="tab" data-mode="search">资源搜索</button></div><p id="anime-subtitle"></p></div><div class="toolbar" id="anime-tools"></div></div><div id="anime-body"></div>';
+  state.leave = () => {
+    badgeObserver?.disconnect();
+    calendarRequest++;
+    finder.request++;
+  };
+  $('#content').innerHTML = html`<section class="scenic-banner anime-hero">
+      <div class="banner-kicker">${raw(icon('calendar'))}<span id="quarter"></span></div>
+      <h1>发现番剧<span class="spark">${raw(icon('spark'))}</span></h1>
+      <p id="anime-subtitle"></p>
+    </section>
+    <div class="anime-heading">
+      <div class="segmented" role="tablist" aria-label="浏览方式">
+        <button class="with-icon" type="button" role="tab" data-mode="calendar">${raw(icon('calendar'))}番剧日历</button>
+        <button class="with-icon" type="button" role="tab" data-mode="search">${raw(icon('search'))}资源搜索</button>
+      </div>
+      <div class="toolbar" id="anime-tools"></div>
+    </div><div id="anime-body"></div>`;
   $('.segmented').onclick = e => {
     const b = e.target.closest('[data-mode]');
     if (b && b.dataset.mode !== mode) run(() => switchMode(b.dataset.mode));
@@ -46,7 +72,9 @@ export async function anime() {
   await renderMode();
 }
 function switchMode(next) {
+  badgeObserver?.disconnect();
   mode = next;
+  if (mode === 'calendar') day = '全部';
   history.replaceState(
     null,
     '',
@@ -60,62 +88,71 @@ async function renderMode() {
     b.classList.toggle('active', on);
     b.setAttribute('aria-selected', String(on));
   });
+  $('.anime-hero').hidden = mode === 'search';
   if (mode === 'search') {
     $('#anime-tools').innerHTML = '';
-    $('#anime-subtitle').textContent =
-      'Mikan 番剧 · ACG.RIP · Nyaa · 动漫花园 · Prowlarr / Jackett 聚合搜索，一键下载或转为订阅';
     await renderFinder();
     return;
   }
   const now = new Date();
-  $('#anime-subtitle').textContent = 'Mikan 番剧日历 · 字幕组订阅 · AI 评析';
   $('#anime-tools').innerHTML = html`<select id="anime-year" aria-label="年份">${raw(
     Array.from({ length: 12 }, (_, i) => now.getFullYear() - i)
-      .map(y => html`<option>${y}</option>`)
+      .map(y => html`<option value="${y}">${y} 年</option>`)
       .join('')
   )}</select><select id="anime-season" aria-label="季度">${raw(
     ['冬', '春', '夏', '秋']
-      .map((s, i) => html`<option ${raw(i === Math.floor(now.getMonth() / 3) ? 'selected' : '')}>${s}</option>`)
+      .map(
+        (s, i) =>
+          html`<option value="${s}" ${raw(i === Math.floor(now.getMonth() / 3) ? 'selected' : '')}>${s}季</option>`
+      )
       .join('')
-  )}</select><button id="anime-load">↻ 加载季度</button>`;
+  )}</select><button id="anime-load" class="with-icon">${raw(icon('refresh'))}加载季度</button>`;
   $('#anime-body').innerHTML =
-    html`<div class="panel-head" style="padding:0 0 20px;border:0"><div id="day-tabs" class="tabs"></div><input id="anime-search" type="search" class="search" placeholder="搜索作品名称…" aria-label="搜索番剧" value="${search}"></div><div id="anime-results"><div class="loading">正在连接 Mikan…</div></div>`;
+    html`<div class="calendar-bar"><div id="day-tabs" class="tabs" aria-label="放送日"></div><label class="inline-search">${raw(icon('search'))}<input id="anime-search" type="search" class="search" placeholder="筛选本季番剧" aria-label="搜索番剧" value="${search}"></label></div><div id="anime-results"><div class="loading">正在连接 Mikan…</div></div>`;
   $('#anime-search').oninput = e => {
     search = e.target.value;
-    render();
+    if ($('#day-tabs').children.length) render();
   };
-  $('#anime-load').onclick = e => run(() => load(true), e.target);
+  $('#anime-load').onclick = e => run(() => load(true), e.currentTarget);
   await load(false);
 }
 async function load(refresh) {
+  const request = ++calendarRequest;
   const year = $('#anime-year').value;
   const season = $('#anime-season').value;
+  $('#quarter').textContent = year + ' 年 · ' + season + '季';
+  $('#anime-subtitle').textContent = '选择番剧，订阅字幕组自动追更';
+  $('#day-tabs').replaceChildren();
   $('#anime-results').innerHTML = '<div class="loading">正在获取季度番剧…</div>';
   try {
-    cards = await api('/anime?year=' + year + '&season=' + encodeURIComponent(season) + '&refresh=' + refresh);
-    if (state.page !== 'anime' || mode !== 'calendar' || !$('#day-tabs')) return;
-    const days = ['全部', ...orderedDays(cards)];
+    const data = await api('/anime?year=' + year + '&season=' + encodeURIComponent(season) + '&refresh=' + refresh);
+    if (request !== calendarRequest || mode !== 'calendar' || !$('#day-tabs')) return;
+    cards = data;
+    const days = ['全部', ...new Set([...weekdays, ...orderedDays(cards)])];
     if (!days.includes(day)) day = '全部';
+    $('#anime-subtitle').textContent =
+      '全季 ' + cards.length + ' 部 · 今日 ' + cards.filter(c => c.day === today()).length + ' 部';
     $('#day-tabs').innerHTML = days.map(d => html`<button data-day="${d}">${d}</button>`).join('');
     $('#day-tabs').onclick = e => {
       const b = e.target.closest('[data-day]');
       if (b) {
         day = b.dataset.day;
+        if (location.hash.includes('day=today')) history.replaceState(null, '', '#anime');
         render();
       }
     };
     render();
   } catch (error) {
-    if (state.page === 'anime' && $('#anime-results'))
+    if (request === calendarRequest && state.page === 'anime' && $('#anime-results'))
       $('#anime-results').innerHTML =
-        html`<div class="callout error">${error.message}<br>可在「设置中心 → 下载设置」重新检测 Mikan 站点或配置网络代理后重试。</div>`;
+        html`<div class="callout error">${error.message}<br>请在 <a href="#settings">设置中心</a> 的下载设置中检测 Mikan 站点或配置网络代理，然后重试。</div>`;
   }
 }
 function cardMarkup(c) {
   const unpublished = c.hasReleases === false;
-  return html`<button class="anime-card${raw(unpublished ? ' unpublished' : '')}" data-anime="${c.id}"${raw(unpublished ? ' aria-label="' + esc(c.name + '，暂无字幕组发布，查看详情') + '"' : '')}><div class="poster">${raw(
-    c.image ? html`<img loading="lazy" src="${c.image}" alt="${c.name}" referrerpolicy="no-referrer">` : ''
-  )}${raw(unpublished ? '<span>暂无字幕组发布</span>' : '')}<div class="anime-badges"></div><div class="anime-episode"></div></div><h3 title="${c.name}">${c.name}</h3></button>`;
+  return html`<button class="anime-card${raw(unpublished ? ' unpublished' : '')}" data-anime="${c.id}"${raw(unpublished ? ' aria-label="' + esc(c.name + '，暂无字幕组发布，查看详情') + '"' : '')}><div class="poster calendar-poster">${raw(
+    c.image ? html`<img loading="lazy" src="${c.image}" alt="" referrerpolicy="no-referrer">` : ''
+  )}${raw(unpublished ? '<span>暂无字幕组发布</span>' : '')}<div class="anime-badges" aria-busy="${!unpublished}"></div><div class="anime-episode"></div></div><h3 title="${c.name}">${c.name}</h3></button>`;
 }
 function badgeMarkup(b) {
   return (
@@ -136,7 +173,9 @@ function observeBadges(root, list) {
           if (!card) return;
           const show = b => {
             if (!entry.target.isConnected) return;
-            entry.target.querySelector('.anime-badges').innerHTML = badgeMarkup(b);
+            const badges = entry.target.querySelector('.anime-badges');
+            badges.innerHTML = badgeMarkup(b);
+            badges.setAttribute('aria-busy', 'false');
             entry.target.querySelector('.anime-episode').textContent = b.latestEpisode
               ? '第 ' + b.latestEpisode + ' 集'
               : '';
@@ -149,7 +188,10 @@ function observeBadges(root, list) {
             .then(b => (card.badges = b))
             .finally(() => (card.badgeRequest = null));
           card.badgeRequest.then(show).catch(() => {
-            if (entry.target.isConnected) entry.target.querySelector('.anime-badges').title = '更新信息暂不可用';
+            if (!entry.target.isConnected) return;
+            const badges = entry.target.querySelector('.anime-badges');
+            badges.title = '更新信息暂不可用';
+            badges.setAttribute('aria-busy', 'false');
           });
         });
     },
@@ -159,21 +201,25 @@ function observeBadges(root, list) {
 }
 // Calendar cells and Mikan search results open the same detail dialog.
 function bindCards(root, list) {
+  root.querySelectorAll('.calendar-poster img').forEach(img => {
+    img.onerror = () => img.remove();
+  });
   root
     .querySelectorAll('[data-anime]')
     .forEach(b => (b.onclick = () => run(() => detail(list.find(c => c.id === b.dataset.anime)), b)));
   observeBadges(root, list);
 }
 function render() {
-  const today = weekdays[(new Date().getDay() + 6) % 7];
+  const currentDay = today();
   $('#day-tabs')
     .querySelectorAll('[data-day]')
     .forEach(b => {
       const d = b.dataset.day;
       b.classList.toggle('active', d === day);
-      if (d === today) b.setAttribute('aria-current', 'date');
+      b.setAttribute('aria-pressed', String(day === d));
+      if (d === currentDay) b.setAttribute('aria-current', 'date');
       else b.removeAttribute('aria-current');
-      b.innerHTML = esc(d) + todayBadge(d, today);
+      b.innerHTML = esc(d) + todayBadge(d, currentDay);
     });
   const matches = cards.filter(
     c => (day === '全部' || (c.day || '其他') === day) && c.name.toLowerCase().includes(search.toLowerCase())
@@ -182,10 +228,10 @@ function render() {
     ? orderedDays(matches)
         .map(d => {
           const items = matches.filter(c => (c.day || '其他') === d);
-          return html`<section class="anime-day" aria-label="${d}"><div class="anime-day-heading"><h2>${d}</h2>${raw(todayBadge(d, today))}<span>${items.length} 部作品</span></div><div class="anime-grid">${raw(items.map(cardMarkup).join(''))}</div></section>`;
+          return html`<section class="anime-day" aria-label="${d}"><div class="anime-day-heading"><h2>${d}</h2>${raw(todayBadge(d, currentDay))}<span>${items.length} 部作品</span></div><div class="anime-grid">${raw(items.map(cardMarkup).join(''))}</div></section>`;
         })
         .join('')
-    : empty('没有找到相关作品', '换个关键词，或选择其他季度试试看。', '▦');
+    : empty(day !== '全部' && !search ? day + '暂无放送' : '没有找到相关作品', '试试其他放送日、季度或关键词。', 'tv');
   bindCards($('#anime-results'), cards);
 }
 function feedKey(value) {
@@ -206,6 +252,13 @@ function subscriptionBadge(group, subscriptions) {
     .join('、');
   return html`<span class="badge anime-subscribed" title="${'已添加至：' + nodes}">✓ 已订阅${raw(matches.every(s => !s.enabled) ? ' · 已暂停' : '')}</span>`;
 }
+// Some Mikan entries contain a translation and a second block headed [简介原文].
+function synopsis(text) {
+  const match = text.match(/^([\s\S]+?)\s*\[简介原文\]\s*([\s\S]+)$/);
+  const primary = (match?.[1] || text).trim().replace(/\n(?:\s*\n)+/g, '\n\n');
+  return html`<p class="pre" id="anime-summary">${primary}</p>${raw(match ? html`<details class="original-summary"><summary>查看简介原文</summary><p class="pre">${match[2].trim()}</p></details>` : '')}`;
+}
+
 async function detail(card) {
   const id = card.id;
   modal(card.name || '番剧详情', '<div class="loading">获取作品与字幕组…</div>');
@@ -220,18 +273,20 @@ async function detail(card) {
   if (!loading.isConnected || !$('#modal').open) return;
   $('#modal-title').textContent = d.name;
   $('#modal-body').innerHTML =
-    html`<p class="pre" id="anime-summary">${d.summary || d.tmdb?.overview || '源站暂未提供该番剧的简介。'}</p>${raw(
+    html`<div class="anime-overview">${raw(card.image ? html`<div class="poster calendar-poster"><img src="${card.image}" alt="" referrerpolicy="no-referrer"></div>` : '')}<div>${raw(synopsis(d.summary || d.tmdb?.overview || '源站暂未提供该番剧的简介。'))}${raw(
       d.tmdb
         ? html`<div class="detail-metrics"><div>${d.tmdb.score.toFixed(1)}<small>TMDB 评分 · ${d.tmdb.voteCount} 人</small></div><div>${d.tmdb.popularity.toFixed(0)}<small>TMDB 热度</small></div><div>${d.tmdb.firstAirDate || '—'}<small>首播日期</small></div></div><p class="hint">TMDB 匹配作品：${d.tmdb.name}。搜索匹配可能存在同名差异。</p>`
         : '<p class="hint">配置 TMDB API Key 后可显示真实评分、投票数与热度。</p>'
-    )}<div class="toolbar"><button id="ai-review">✧ AI 评析</button><button id="translate-summary">翻译简介</button><a href="${card.url || '#'}" target="_blank" rel="noopener noreferrer">前往 Mikan ↗</a></div><div id="ai-review-content" style="margin-top:20px">${raw(d.review ? esc((d.review.score ?? '信息不足') + ' · ' + d.review.review) : '')}</div><h3 style="margin-top:25px">选择字幕组</h3>${raw(
+    )}<div class="toolbar"><button id="ai-review" class="with-icon">${raw(icon('spark'))}AI 评析</button><button id="translate-summary">翻译简介</button><a href="${card.url || '#'}" target="_blank" rel="noopener noreferrer">前往 Mikan ↗</a></div></div></div><div id="ai-review-content" style="margin-top:20px">${raw(d.review ? esc((d.review.score ?? '信息不足') + ' · ' + d.review.review) : '')}</div><h3 style="margin-top:25px">选择字幕组</h3>${raw(
       d.groups
-        .map(
-          (g, i) =>
-            html`<div class="file-row anime-group-row"><span class="anime-group-name">${g.name}${raw(subscriptionBadge(g, subscriptions))}</span><button data-feed="${i}">查看更新</button><button class="primary" data-sub="${i}">订阅</button></div>`
-        )
+        .map((g, i) => {
+          const subscribed = subscriptionBadge(g, subscriptions);
+          return html`<div class="file-row anime-group-row"><span class="anime-group-name">${g.name}${raw(subscribed)}</span><button data-feed="${i}">查看更新</button><button class="primary" data-sub="${i}">${subscribed ? '另建订阅' : '订阅'}</button></div>`;
+        })
         .join('')
-    )}${raw(d.groups.length ? '' : '<p class="hint" id="anime-groups-empty">暂无字幕组发布，发布后可查看更新和订阅。</p>')}<div class="anime-cross-source"><button type="button" id="search-sources">⌕ 在其他下载源中搜索</button><span class="hint">用作品名在 ACG.RIP、Nyaa 等已启用的下载源中查找补充资源</span></div><div id="anime-feed"></div>`;
+    )}${raw(d.groups.length ? '' : '<p class="hint" id="anime-groups-empty">暂无字幕组发布，发布后可查看更新和订阅。</p>')}<div class="anime-cross-source"><button type="button" id="search-sources" class="with-icon">${raw(icon('search'))}在其他下载源中搜索</button><span class="hint">用作品名在 ACG.RIP、Nyaa 等已启用的下载源中查找补充资源</span></div><div id="anime-feed"></div>`;
+  const poster = $('.anime-overview img');
+  if (poster) poster.onerror = () => poster.remove();
   $('#search-sources').onclick = () => {
     closeModal();
     run(() => openFinder(d.name));
@@ -286,6 +341,7 @@ async function detail(card) {
 // Resource search: built-in sites (Mikan included) and Torznab indexers, merged and sorted by publish time. Mikan bangumi matches are listed above.
 async function openFinder(title) {
   Object.assign(finder, { q: title, title, source: 'all', category: '', filter: '', results: null, anime: null });
+  badgeObserver?.disconnect();
   mode = 'search';
   history.replaceState(null, '', '#anime?mode=search&q=' + encodeURIComponent(title));
   await renderMode();
@@ -305,7 +361,7 @@ async function renderFinder() {
       empty(
         '尚未启用下载源',
         '前往「设置中心 → 资源搜索源」启用 Mikan、ACG.RIP、Nyaa、动漫花园，或添加 Prowlarr / Jackett。',
-        '⌕'
+        'tv'
       )
     )}<p style="text-align:center;margin-top:-30px;padding-bottom:30px"><a href="#settings">前往设置 →</a></p></div>`;
     return;
@@ -348,7 +404,11 @@ async function renderFinder() {
   } else if (finder.q) await searchSources();
   else
     $('#finder-results').innerHTML = html`<div class="panel">${raw(
-      empty('搜索全网资源', '输入作品名称，在已启用的下载源中查找资源，可直接下载，或把搜索结果转为订阅自动追更。', '⌕')
+      empty(
+        '搜索全网资源',
+        '输入作品名称，在已启用的下载源中查找资源，可直接下载，或把搜索结果转为订阅自动追更。',
+        'tv'
+      )
     )}</div>`;
 }
 async function searchSources(refresh = false) {
@@ -480,7 +540,7 @@ function renderResults() {
           ? html`<p class="hint">共 ${rows.length} 条，仅显示最新的 ${MAX_ROWS} 条，请缩小关键词范围。</p>`
           : ''
       )}`
-    : html`<div class="panel">${raw(empty('没有找到资源', '换个关键词试试，例如去掉集数或画质，或切换到其他下载源。', '⌕'))}</div>`;
+    : html`<div class="panel">${raw(empty('没有找到资源', '换个关键词试试，例如去掉集数或画质，或切换到其他下载源。', 'tv'))}</div>`;
   $('#finder-results')
     .querySelectorAll('[data-download]')
     .forEach(b => (b.onclick = () => addTask(rows[b.dataset.download].item.url)));

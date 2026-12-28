@@ -3,7 +3,7 @@ import { downloadError } from './download-errors.js';
 import { directoryField, bindDirectory, rememberDirectory } from './directory-picker.js';
 import {
   $,
-  esc,
+  icon,
   state,
   api,
   bytes,
@@ -13,7 +13,6 @@ import {
   run,
   modal,
   closeModal,
-  heading,
   empty,
   field,
   check,
@@ -24,33 +23,100 @@ import {
   raw
 } from './core.js';
 
+const filters = [
+  ['all', '全部任务'],
+  ['active', '下载中'],
+  ['waiting', '等待中'],
+  ['paused', '已暂停'],
+  ['complete', '已完成'],
+  ['error', '失败']
+];
+function welcome() {
+  const now = new Date();
+  const hour = now.getHours();
+  const greeting = hour < 6 || hour >= 18 ? '晚上好' : hour < 12 ? '早上好' : hour < 14 ? '中午好' : '下午好';
+  const date =
+    now.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' }) +
+    '  ·  ' +
+    now.toLocaleDateString('zh-CN', { weekday: 'long' });
+  return html`<section class="scenic-banner welcome">
+    <div class="banner-kicker">${raw(icon('calendar'))}<time>${date}</time></div>
+    <h2>${greeting}<span class="greeting-tail">，今天看点什么？</span><span class="spark">${raw(icon('spark'))}</span></h2>
+    <div class="banner-links">
+      <a class="button primary" href="#anime?day=today">${raw(icon('play'))}今日放送</a>
+      <a class="button" href="#subscriptions">${raw(icon('bookmark'))}我的订阅</a>
+    </div>
+  </section>`;
+}
+
+function stats() {
+  return [
+    ['down', 'download', '下载速度'],
+    ['up', 'upload', '上传速度'],
+    ['active', 'active', '进行中'],
+    ['complete', 'check', '已完成']
+  ]
+    .map(
+      ([id, symbol, label]) => html`<div class="stat stat-${id}">
+    <span class="stat-icon">${raw(icon(symbol))}</span>
+    <div><span>${label}</span><strong id="stat-${id}">—</strong></div>
+  </div>`
+    )
+    .join('');
+}
+function speed(value) {
+  const [amount, unit] = bytes(value).split(' ');
+  return html`${amount} <small>${unit ? unit + '/s' : ''}</small>`;
+}
+
 export async function downloads() {
-  $('#content').innerHTML =
-    html`${raw(heading('下载任务', '让每一份期待，有条不紊地抵达。', '<button id="refresh-tasks">↻ 刷新</button>'))}<div class="stats"><div class="stat featured"><label>下载速度 <span>↙</span></label><strong id="stat-down">—</strong><small>当前节点实时速率</small></div><div class="stat"><label>上传速度 <span>↗</span></label><strong id="stat-up">—</strong><small>分享，也是一种连接</small></div><div class="stat"><label>进行中的任务 <span>↓</span></label><strong id="stat-active">—</strong><small id="stat-waiting">等待同步节点</small></div><div class="stat"><label>已完成任务 <span>✓</span></label><strong id="stat-complete">—</strong><small>本节点的已完成记录</small></div></div><div id="rpc-error"></div><section class="panel"><div class="panel-head"><div class="tabs" id="task-tabs">${raw(
-      [
-        ['all', '全部任务'],
-        ['active', '下载中'],
-        ['waiting', '等待'],
-        ['paused', '暂停'],
-        ['complete', '完成'],
-        ['error', '失败']
-      ]
-        .map(
-          ([id, title]) =>
-            html`<button data-filter="${id}" class="${raw(state.filter === id ? 'active' : '')}">${title}</button>`
-        )
-        .join('')
-    )}</div><input id="task-search" class="search" type="search" placeholder="搜索任务名称…" aria-label="搜索任务" value="${state.search}"></div><div class="panel-head"><div class="toolbar"><button data-bulk="resume">▶ 继续所选</button><button data-bulk="pause">Ⅱ 暂停所选</button><button data-bulk="remove" class="danger">移除所选</button></div><div class="toolbar"><button data-global="pauseAll">全部暂停</button><button data-global="resumeAll">全部继续</button><button id="global-options">下载设置</button><button id="remove-by-status">按状态移除…</button></div></div><div id="task-list"><div class="loading">连接 Aria2…</div></div></section><div class="callout">文件保存在下载节点所在设备。手机可以管理所有节点，也可以取回本地节点中已完成的文件。</div>`;
-  $('#refresh-tasks').onclick = () => run(refreshTasks);
+  $('#content').innerHTML = html`${raw(welcome())}
+    <div class="page-heading download-heading">
+      <div class="download-title">
+        <h1>下载任务</h1>
+        <button id="refresh-tasks" class="icon-button quiet" aria-label="刷新任务" title="刷新任务">${raw(icon('refresh'))}</button>
+      </div>
+      <div class="toolbar download-controls">
+        <button data-global="pauseAll" class="with-icon" title="全部暂停" aria-label="全部暂停">${raw(icon('pause'))}<span>全部暂停</span></button>
+        <button data-global="resumeAll" class="with-icon" title="全部继续" aria-label="全部继续">${raw(icon('play'))}<span>全部继续</span></button>
+        <button id="global-options" class="with-icon" title="下载设置" aria-label="下载设置">${raw(icon('sliders'))}<span>下载设置</span></button>
+        <button id="remove-by-status" class="with-icon" title="按状态移除" aria-label="按状态移除">${raw(icon('trash'))}<span>按状态移除</span></button>
+      </div>
+    </div>
+    <div class="stats">${raw(stats())}</div>
+    <div id="rpc-error"></div>
+    <section class="panel tasks-panel" aria-label="任务列表">
+      <div class="panel-head">
+        <div class="tabs" id="task-tabs">${raw(
+          filters
+            .map(
+              ([id, title]) =>
+                html`<button data-filter="${id}" aria-pressed="${state.filter === id}">${title}<span></span></button>`
+            )
+            .join('')
+        )}</div>
+        <label class="inline-search">${raw(icon('search'))}<input id="task-search" class="search" type="search" placeholder="搜索任务" aria-label="搜索任务" value="${state.search}"></label>
+      </div>
+      <div class="toolbar" id="bulk-actions" hidden>
+        <strong id="selection-count"></strong>
+        <button data-bulk="resume" class="with-icon">${raw(icon('play'))}继续所选</button>
+        <button data-bulk="pause" class="with-icon">${raw(icon('pause'))}暂停所选</button>
+        <button data-bulk="remove" class="danger">移除所选</button>
+        <button id="clear-selection" class="quiet">取消选择</button>
+      </div>
+      <div id="task-list"><div class="loading">连接 Aria2…</div></div>
+    </section>
+    <div class="download-note">${raw(icon('info'))}文件保存在下载节点所在设备。本地节点的已完成文件可从任务详情中取回。</div>`;
+  $('#refresh-tasks').onclick = e => run(refreshTasks, e.currentTarget);
+  $('#clear-selection').onclick = () => {
+    state.selected.clear();
+    renderList();
+  };
   $('#task-tabs').onclick = e => {
     const button = e.target.closest('[data-filter]');
-    if (button) {
-      state.filter = button.dataset.filter;
-      $('#task-tabs')
-        .querySelectorAll('button')
-        .forEach(x => x.classList.toggle('active', x === button));
-      renderList();
-    }
+    if (!button) return;
+    state.filter = button.dataset.filter;
+    renderList();
   };
   $('#task-search').oninput = e => {
     state.search = e.target.value;
@@ -69,21 +135,29 @@ export async function downloads() {
 
 export async function refreshTasks() {
   const node = state.config.selectedNodeId;
+  const list = $('#task-list');
+  if (!list) return;
   try {
     const result = await api('/tasks?node=' + encodeURIComponent(node));
-    if (state.page !== 'downloads' || state.config.selectedNodeId !== node || !$('#task-list')) return;
+    if (state.page !== 'downloads' || state.config.selectedNodeId !== node || !list.isConnected) return;
     state.tasks = [...result.active, ...result.waiting, ...result.stopped];
-    $('#stat-down').textContent = bytes(result.stats.downloadSpeed) + '/s';
-    $('#stat-up').textContent = bytes(result.stats.uploadSpeed) + '/s';
-    $('#stat-active').textContent = result.stats.numActive;
-    $('#stat-waiting').textContent = result.stats.numWaiting + ' 个任务等待中';
+    const available = new Set(state.tasks.map(t => t.gid));
+    for (const id of state.selected) if (!available.has(id)) state.selected.delete(id);
+    $('#stat-down').innerHTML = speed(result.stats.downloadSpeed);
+    $('#stat-up').innerHTML = speed(result.stats.uploadSpeed);
+    $('#stat-active').innerHTML =
+      html`${result.stats.numActive} <small id="stat-waiting">${Number(result.stats.numWaiting) ? result.stats.numWaiting + ' 等待中' : ''}</small>`;
     $('#stat-complete').textContent = result.stopped.filter(x => x.status === 'complete').length;
     $('#rpc-error').innerHTML = '';
     $('#connection-dot').classList.add('online');
     $('#connection-label').textContent = '节点已连接';
     renderList();
   } catch (error) {
-    if (state.page !== 'downloads' || !$('#rpc-error')) return;
+    if (state.page !== 'downloads' || state.config.selectedNodeId !== node || !list.isConnected) return;
+    state.tasks = [];
+    state.selected.clear();
+    document.querySelectorAll('.stat strong').forEach(el => (el.textContent = '—'));
+    updateControls([]);
     $('#connection-dot').classList.remove('online');
     $('#connection-label').textContent = '节点未连接';
     $('#rpc-error').innerHTML =
@@ -91,47 +165,131 @@ export async function refreshTasks() {
     $('#task-list').innerHTML = empty(
       '暂时无法连接下载节点',
       '你的订阅与配置仍然保留。连接恢复后，任务会自动同步。',
-      '↔'
+      'sleep',
+      '<a href="#settings" class="button">检查节点设置</a>'
     );
   }
 }
 
+function updateControls(tasks) {
+  $('#task-tabs')
+    .querySelectorAll('[data-filter]')
+    .forEach(button => {
+      const id = button.dataset.filter;
+      const count = id === 'all' ? state.tasks.length : state.tasks.filter(t => t.status === id).length;
+      button.setAttribute('aria-pressed', String(id === state.filter));
+      $('span', button).textContent = count || id === 'all' ? count : '';
+    });
+  const selected = state.selected.size;
+  $('#bulk-actions').hidden = !selected;
+  $('#selection-count').textContent = '已选 ' + selected + ' 项';
+  const all = $('#select-all');
+  if (all) {
+    const visible = tasks.filter(t => state.selected.has(t.gid)).length;
+    all.checked = visible > 0 && visible === tasks.length;
+    all.indeterminate = visible > 0 && visible < tasks.length;
+  }
+}
+
+function taskRow(t) {
+  const name = nameOf(t);
+  const percent =
+    Number(t.totalLength) > 0 ? Math.min(100, (Number(t.completedLength) / Number(t.totalLength)) * 100) : 0;
+  const fileIcon = t.bittorrent || /\.(mkv|mp4|webm|mov|avi)$/i.test(name) ? 'video' : 'file';
+  const remove = ['complete', 'error', 'removed'].includes(t.status) ? 'forget' : 'remove';
+  let action = '';
+  if (['active', 'waiting', 'paused'].includes(t.status)) {
+    const paused = t.status === 'paused';
+    action = html`<button data-action="${paused ? 'resume' : 'pause'}" data-gid="${t.gid}">${paused ? '继续' : '暂停'}</button>`;
+  } else if (t.status === 'error') {
+    action = html`<button data-action="retry" data-gid="${t.gid}">重试</button>`;
+  }
+  return html`<tr data-status="${t.status}">
+    <td><label class="row-select"><input type="checkbox" data-select="${t.gid}" ${raw(state.selected.has(t.gid) ? 'checked' : '')} aria-label="选择 ${name}"></label></td>
+    <td><div class="task-file">
+      <span class="file-icon">${raw(icon(fileIcon))}</span>
+      <div>
+        <button class="task-name" data-detail="${t.gid}" title="${name}"><span>${name}</span></button>
+        <span class="file-meta">${t.gid} · ${bytes(t.totalLength)}</span>
+      </div>
+    </div></td>
+    <td>
+      <span>${percent.toFixed(1)}%</span>
+      <div class="progress"><span style="width:${percent}%"></span></div>
+      <span class="file-meta">${bytes(t.completedLength)} / ${bytes(t.totalLength)}</span>
+    </td>
+    <td class="nowrap${Number(t.downloadSpeed) > 0 ? '' : ' idle'}">${bytes(t.downloadSpeed)}/s<br><span class="file-meta">↑ ${bytes(t.uploadSpeed)}/s</span></td>
+    <td>
+      <span class="badge ${t.status}">${statusName(t.status)}</span>
+      ${raw(t.status === 'error' ? html`<span class="file-meta">${downloadError(t)}</span>` : '')}
+    </td>
+    <td><div class="row-actions">
+      ${raw(action)}
+      <button class="danger" data-action="${remove}" data-gid="${t.gid}">移除</button>
+    </div></td>
+  </tr>`;
+}
+
 function renderList() {
+  const list = $('#task-list');
   const tasks = state.tasks.filter(
     x =>
       (state.filter === 'all' || x.status === state.filter) &&
       nameOf(x).toLowerCase().includes(state.search.toLowerCase())
   );
   if (!tasks.length) {
-    $('#task-list').innerHTML = empty('这里还没有任务', '添加一个下载链接、磁力链接或种子文件，即可开始。');
+    const filtered = state.filter !== 'all' || state.search;
+    updateControls(tasks);
+    if ($(filtered ? '#reset-tasks' : '#empty-add', list)) return;
+    list.innerHTML = filtered
+      ? empty('没有匹配的任务', '试试其他任务状态或关键词。', 'sleep', '<button id="reset-tasks">清除筛选</button>')
+      : empty(
+          '还没有下载任务',
+          '添加下载链接、磁力链接或种子文件，也可以从番剧日历开始追番。',
+          'parcel',
+          html`<button id="empty-add" class="with-icon">${raw(icon('plus'))}新建任务</button>`
+        );
+    if (filtered)
+      $('#reset-tasks').onclick = () => {
+        state.search = $('#task-search').value = '';
+        state.filter = 'all';
+        renderList();
+      };
+    else $('#empty-add').onclick = () => addTask();
     return;
   }
-  $('#task-list').innerHTML =
-    html`<div class="table-scroll"><table><thead><tr><th><input id="select-all" type="checkbox" aria-label="选择所有可见任务"></th><th>文件名称</th><th>进度</th><th>速度</th><th>状态</th><th>操作</th></tr></thead><tbody>${raw(
-      tasks
-        .map(t => {
-          const percent =
-            Number(t.totalLength) > 0 ? Math.min(100, (Number(t.completedLength) / Number(t.totalLength)) * 100) : 0;
-          return html`<tr data-status="${t.status}"><td><input type="checkbox" data-select="${t.gid}" ${raw(state.selected.has(t.gid) ? 'checked' : '')} aria-label="选择 ${nameOf(t)}"></td><td><button class="task-name" data-detail="${t.gid}" title="${nameOf(t)}">${nameOf(t)}</button><span class="file-meta">${t.gid} · ${bytes(t.totalLength)}</span></td><td><span>${percent.toFixed(1)}%</span><div class="progress"><span style="width:${percent}%"></span></div><span class="file-meta">${bytes(t.completedLength)} / ${bytes(t.totalLength)}</span></td><td class="nowrap${raw(Number(t.downloadSpeed) > 0 ? '' : ' idle')}">${bytes(t.downloadSpeed)}/s<br><span class="file-meta">↑ ${bytes(t.uploadSpeed)}/s</span></td><td><span class="badge ${t.status}">${statusName(t.status)}</span>${raw(t.status === 'error' ? html`<span class="file-meta">${downloadError(t)}</span>` : '')}</td><td><div class="row-actions">${raw(
-            ['active', 'waiting', 'paused'].includes(t.status)
-              ? html`<button data-action="${raw(t.status === 'paused' ? 'resume' : 'pause')}" data-gid="${t.gid}">${raw(t.status === 'paused' ? '继续' : '暂停')}</button>`
-              : ''
-          )}${raw(t.status === 'error' ? html`<button data-action="retry" data-gid="${t.gid}">重试</button>` : '')}<button class="danger" data-action="${raw(['complete', 'error', 'removed'].includes(t.status) ? 'forget' : 'remove')}" data-gid="${t.gid}">移除</button></div></td></tr>`;
-        })
-        .join('')
-    )}</tbody></table></div>`;
-  $('#select-all').checked = tasks.every(x => state.selected.has(x.gid));
+  // Keep the keyboard on the same task and action when polling changes the order of the rows.
+  const focused = list.querySelector(':focus');
+  list.innerHTML = html`<div class="table-scroll"><table>
+    <thead><tr>
+      <th><input id="select-all" type="checkbox" aria-label="选择所有可见任务"></th>
+      <th>文件名称</th><th>进度</th><th>速度</th><th>状态</th><th>操作</th>
+    </tr></thead>
+    <tbody>${raw(tasks.map(taskRow).join(''))}</tbody>
+  </table></div>`;
+  updateControls(tasks);
+  if (focused) {
+    const selector = focused.id
+      ? '#' + CSS.escape(focused.id)
+      : [...focused.attributes]
+          .filter(attr => attr.name.startsWith('data-'))
+          .map(attr => '[' + attr.name + '="' + CSS.escape(attr.value) + '"]')
+          .join('');
+    if (selector) $(selector, list)?.focus({ preventScroll: true });
+  }
   $('#select-all').onchange = e => {
     tasks.forEach(t => (e.target.checked ? state.selected.add(t.gid) : state.selected.delete(t.gid)));
     renderList();
   };
   $('#task-list')
     .querySelectorAll('[data-select]')
-    .forEach(
-      x =>
-        (x.onchange = () =>
-          x.checked ? state.selected.add(x.dataset.select) : state.selected.delete(x.dataset.select))
-    );
+    .forEach(x => {
+      x.onchange = () => {
+        if (x.checked) state.selected.add(x.dataset.select);
+        else state.selected.delete(x.dataset.select);
+        updateControls(tasks);
+      };
+    });
   $('#task-list')
     .querySelectorAll('[data-detail]')
     .forEach(x => (x.onclick = () => run(() => detail(x.dataset.detail))));

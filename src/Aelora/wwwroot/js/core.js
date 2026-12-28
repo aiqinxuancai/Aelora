@@ -105,10 +105,12 @@ export function modal(title, markup) {
   if (!$('#modal').open) $('#modal').showModal();
 }
 export const closeModal = () => $('#modal').close();
-export const heading = (title, subtitle, actions = '') =>
-  html`<div class="page-heading"><div><div class="eyebrow">AELORA / WORKSPACE</div><h1>${title}</h1><p>${subtitle}</p></div><div class="toolbar">${raw(actions)}</div></div>`;
-export const empty = (title, description, symbol = '↓') =>
-  html`<div class="empty"><div class="empty-symbol">${raw(symbol)}</div><h3>${title}</h3><p>${description}</p></div>`;
+export const icon = name =>
+  html`<svg class="icon" aria-hidden="true" focusable="false"><use href="/art/icons.svg#${name}"/></svg>`;
+export const heading = (title, subtitle = '', actions = '') =>
+  html`<div class="page-heading"><div><h1>${title}</h1>${raw(subtitle ? html`<p>${subtitle}</p>` : '')}</div>${raw(actions ? html`<div class="toolbar">${raw(actions)}</div>` : '')}</div>`;
+export const empty = (title, description, art = 'parcel', actions = '') =>
+  html`<div class="empty"><img src="/art/${art}.webp" alt=""><h3>${title}</h3><p>${description}</p>${raw(actions)}</div>`;
 export const field = (label, name, value = '', type = 'text', extra = '') =>
   html`<label>${label}<input name="${name}" type="${type}" value="${value}" ${raw(extra)}></label>`;
 export const check = (label, name, value = false) =>
@@ -131,7 +133,13 @@ export function bindForm(id, handler) {
   });
 }
 export async function refreshConfig() {
+  const previous = state.config?.selectedNodeId;
   state.config = await api('/state');
+  if (previous !== state.config.selectedNodeId) {
+    state.selected.clear();
+    $('#connection-dot').classList.remove('online');
+    $('#connection-label').textContent = '尚未检查连接';
+  }
   $('#node-select').innerHTML = nodeOptions(state.config.selectedNodeId);
   window.dispatchEvent(new CustomEvent('aelora-config', { detail: state.config }));
   return state.config;
