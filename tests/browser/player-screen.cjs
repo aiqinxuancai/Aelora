@@ -71,7 +71,7 @@ module.exports = async (browser, seriesUrl) => {
         assert(picture.x + picture.width <= panel.x + 1, 'Settings must not cover the picture');
         await drawer.locator('#player-subtitle').selectOption('t1');
         assert.deepEqual(await player.evaluate(v => [...v.textTracks].map(t => t.mode)), ['disabled', 'showing']);
-        await drawer.locator('#player-danmaku[aria-pressed=true]').tap();
+        await drawer.locator('#player-danmaku[aria-checked=true]').tap();
         await drawer.locator('#player-danmaku-settings summary').tap();
         await drawer.locator('#player-danmaku-opacity').fill('40');
         assert.equal(await page.locator('#player-danmaku-layer').evaluate(el => el.style.opacity), '0.4');
@@ -83,7 +83,7 @@ module.exports = async (browser, seriesUrl) => {
         await page.setViewportSize(portrait);
         await inline();
         assert.equal(await page.locator('.player-actions #player-subtitle').inputValue(), 't1');
-        assert.equal(await page.locator('.player-actions #player-danmaku').getAttribute('aria-pressed'), 'false');
+        assert.equal(await page.locator('.player-actions #player-danmaku').getAttribute('aria-checked'), 'false');
         assert.equal(await page.locator('.player-actions #player-danmaku-opacity').inputValue(), '40');
 
         // Respect an explicit exit in landscape, including a rejected fullscreen request.

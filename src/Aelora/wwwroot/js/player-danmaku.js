@@ -6,7 +6,7 @@ const PREFERENCE = 'aelora.danmaku';
 const LEGACY_PREFERENCE = 'aria2fast.danmaku';
 const DEFAULT_OPACITY = 75;
 
-export const danmakuControls = html`<button type="button" id="player-danmaku" aria-pressed="false" disabled>弹幕</button><details id="player-danmaku-settings" class="player-danmaku-settings"><summary>弹幕设置</summary><div class="player-danmaku-panel"><label data-danmaku-sources hidden>弹幕来源<select id="player-danmaku-source"><option value="" disabled>选择弹幕来源</option></select></label><button type="button" id="player-danmaku-online" hidden>从弹弹play PC 获取</button><label>导入弹幕文件<input type="file" id="player-danmaku-file" accept=".xml,.json,application/xml,text/xml,application/json"></label><label for="player-danmaku-opacity"><span>不透明度 <output id="player-danmaku-opacity-value" for="player-danmaku-opacity"></output></span><input type="range" id="player-danmaku-opacity" min="10" max="100" step="5"></label><p class="hint" id="player-danmaku-status" role="status"></p></div></details>`;
+export const danmakuControls = html`<button type="button" id="player-danmaku" role="switch" aria-checked="false" disabled>弹幕</button><details id="player-danmaku-settings" class="player-danmaku-settings"><summary>弹幕设置</summary><div class="player-danmaku-panel"><label data-danmaku-sources hidden>弹幕来源<select id="player-danmaku-source"><option value="" disabled>选择弹幕来源</option></select></label><button type="button" id="player-danmaku-online" hidden>从弹弹play PC 获取</button><label>导入弹幕文件<input type="file" id="player-danmaku-file" accept=".xml,.json,application/xml,text/xml,application/json"></label><label for="player-danmaku-opacity"><span>不透明度 <output id="player-danmaku-opacity-value" for="player-danmaku-opacity"></output></span><input type="range" id="player-danmaku-opacity" min="10" max="100" step="5"></label><p class="hint" id="player-danmaku-status" role="status"></p></div></details>`;
 
 export function bindDanmaku(video, sources, onlineUrl) {
   const overlay = $('#player-danmaku-layer');
@@ -36,7 +36,7 @@ export function bindDanmaku(video, sources, onlineUrl) {
   };
   const updateToggle = () => {
     toggle.disabled = !active && (!onlineUrl || fetchOnline.disabled);
-    toggle.setAttribute('aria-pressed', String(!!active && enabled));
+    toggle.setAttribute('aria-checked', String(!!active && enabled));
     renderer.setEnabled(!!active && enabled);
   };
   for (const source of sources) select.add(new Option(source.label, source.url));

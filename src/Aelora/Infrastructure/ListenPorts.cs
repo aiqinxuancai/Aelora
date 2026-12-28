@@ -6,6 +6,7 @@ namespace Aelora.Infrastructure;
 
 public static class ListenPorts
 {
+    public const string DesktopUrl = "http://localhost:8080";
     public const string DefaultUrls = "http://0.0.0.0:8080";
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromMilliseconds(300);
 

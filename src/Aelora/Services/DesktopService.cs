@@ -10,7 +10,7 @@ namespace Aelora.Services;
 public sealed record DesktopLaunchContext(string? ConfiguredUrls, bool AutoStart, bool CustomDataDirectory, string? UpdatedFrom = null);
 
 public sealed class DesktopService(IConfiguration config, StateStore store, DesktopLaunchContext launch, IHostApplicationLifetime lifetime,
-    InstanceLock instanceLock, MacTrayService? macTray = null)
+    InstanceLock instanceLock, MacTrayService? macTray = null, DesktopLan? lan = null)
 {
     private const string Label = "com.aelora.app";
     private const string LegacyLabel = "com.aria2fast.web";
@@ -29,16 +29,16 @@ public sealed class DesktopService(IConfiguration config, StateStore store, Desk
     private string Agent => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "LaunchAgents", Label + ".plist");
     private string LegacyAgent => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "LaunchAgents", LegacyLabel + ".plist");
 
-    public DesktopStatus Status()
+    public DesktopStatus Status(bool local = true)
     {
-        var available = Available;
+        var available = Available && (lan is null || local);
         var autoStart = available && IsAutoStartEnabled();
         var legacyAutoStart = available && HasLegacyAutoStart();
-        var url = BrowserUrl;
+        var url = lan is null || local ? BrowserUrl : null;
         var tray = available && (OperatingSystem.IsWindows() || macTray?.Available == true);
         var dataDirectory = available ? store.DataDirectory : null;
         var downloadDirectory = available ? store.Query(s => s.Settings.DownloadDirectory) : null;
-        var status = new DesktopStatus(available, autoStart, legacyAutoStart, url, tray, dataDirectory, downloadDirectory);
+        var status = new DesktopStatus(available, autoStart, legacyAutoStart, url, tray, dataDirectory, downloadDirectory) { Lan = available ? lan?.Status() : null };
         return OperatingSystem.IsMacOS() ? status with { Platform = "macos", Bundle = store.Paths.IsMacBundle } : status;
     }
 
@@ -46,6 +46,7 @@ public sealed class DesktopService(IConfiguration config, StateStore store, Desk
     {
         BrowserUrl = LocalUrl(addresses);
         if (BrowserUrl is null) return;
+        lan?.Start(addresses);
         var shouldOpen = Available && !launch.AutoStart && !SameAddress(launch.UpdatedFrom, BrowserUrl);
         instanceLock.Publish(BrowserUrl, openedBrowser: shouldOpen);
         UrlReady?.Invoke(BrowserUrl);
@@ -89,6 +90,12 @@ public sealed class DesktopService(IConfiguration config, StateStore store, Desk
     {
         if (!Available) throw new ArgumentException("此运行环境不支持桌面集成");
         if (BrowserUrl is null) throw new InvalidOperationException("服务尚未就绪");
+    }
+
+    public DesktopLan RequireLan()
+    {
+        RequireDesktop();
+        return lan ?? throw new ArgumentException("监听地址已由启动参数或服务配置指定，无法通过桌面设置更改");
     }
 
     public bool IsAutoStartEnabled()
@@ -307,6 +314,8 @@ public sealed class DesktopService(IConfiguration config, StateStore store, Desk
 
 public sealed record DesktopStatus(bool Available, bool AutoStart, bool LegacyAutoStart, string? Url, bool Tray, string? DataDirectory, string? DownloadDirectory)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DesktopLanStatus? Lan { get; init; }
     /// <summary>Only on macOS, which the settings page words differently.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Platform { get; init; }

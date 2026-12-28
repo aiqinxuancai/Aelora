@@ -20,6 +20,7 @@ public sealed class AppState
     [JsonPropertyName("translations"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, string>? LegacyTranslations { get; set; }
     public TrackerCache Trackers { get; set; } = new();
+    public bool DesktopLanAccess { get; set; }
     public string PasswordHash { get; set; } = "";
 }
 

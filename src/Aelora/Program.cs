@@ -76,11 +76,11 @@ try
     {
         return MacTrayService.Run(async (tray, ct) =>
         {
-            try { return await RunWebHostAsync(firstBuilder, hostOptions, paths, launchContext, heldLock, tray, ct); }
+            try { return await RunWebHostAsync(firstBuilder, hostOptions, paths, launchContext, desktopMode, heldLock, tray, ct); }
             finally { heldLock.Dispose(); }
         });
     }
-    return RunWebHostAsync(firstBuilder, hostOptions, paths, launchContext, heldLock, null, CancellationToken.None).GetAwaiter().GetResult();
+    return RunWebHostAsync(firstBuilder, hostOptions, paths, launchContext, desktopMode, heldLock, null, CancellationToken.None).GetAwaiter().GetResult();
 }
 catch (Exception ex)
 {
@@ -101,14 +101,15 @@ static bool ShowStartupDialogs(bool desktopMode, bool detached) =>
 
 // Builds and runs the web host. A port taken while starting is retried on the next one (up to 100), with a fresh host each time.
 static async Task<int> RunWebHostAsync(WebApplicationBuilder firstBuilder, WebApplicationOptions hostOptions,
-    AppPaths paths, DesktopLaunchContext launchContext, InstanceLock heldLock, MacTrayService? macTray, CancellationToken ct)
+    AppPaths paths, DesktopLaunchContext launchContext, bool desktopMode, InstanceLock heldLock, MacTrayService? macTray, CancellationToken ct)
 {
     string? retryUrls = null;
     for (var portAttempt = 0; ; portAttempt++)
     {
         var builder = portAttempt == 0 ? firstBuilder : WebApplication.CreateBuilder(hostOptions);
         var fixedEndpoints = builder.Configuration.GetSection("Kestrel:Endpoints").GetChildren().Any();
-        var urls = retryUrls ?? (string.IsNullOrWhiteSpace(builder.Configuration["urls"]) ? ListenPorts.DefaultUrls : builder.Configuration["urls"]!);
+        var manageLan = desktopMode && !fixedEndpoints && launchContext.ConfiguredUrls is null;
+        var urls = retryUrls ?? launchContext.ConfiguredUrls ?? (manageLan ? ListenPorts.DesktopUrl : ListenPorts.DefaultUrls);
         if (!fixedEndpoints)
         {
             // Skip ports taken on loopback before starting: cheaper than a failed start, which also restarts aria2,
@@ -118,7 +119,8 @@ static async Task<int> RunWebHostAsync(WebApplicationBuilder firstBuilder, WebAp
             urls = free;
             portAttempt += skipped;
         }
-        builder.WebHost.UseUrls(urls);
+        if (manageLan) DesktopLan.Configure(builder, urls);
+        else builder.WebHost.UseUrls(urls);
         builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 24 * 1024 * 1024);
         builder.Services.AddAelora(paths, launchContext, heldLock, macTray);
         await using var app = builder.Build();

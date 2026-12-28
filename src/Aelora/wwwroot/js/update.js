@@ -1,4 +1,4 @@
-import { $, esc, api, toast, run, modal, bytes, html, raw } from './core.js';
+import { $, esc, api, toast, run, modal, bytes, html, raw, switchField } from './core.js';
 
 // Version and update status shown in the sidebar, in Settings and in the update dialog.
 let current = null;
@@ -51,9 +51,7 @@ export function versionRow(u) {
   if (!u) return '';
   const s = updateSummary(u);
   const auto =
-    u.mode === 'desktop' && u.canInstall
-      ? html`<label class="check compact-check"><input type="checkbox" name="autoDownloadUpdates" ${raw(u.autoDownload ? 'checked' : '')}>自动下载新版本</label>`
-      : '';
+    u.mode === 'desktop' && u.canInstall ? switchField('自动下载新版本', 'autoDownloadUpdates', u.autoDownload) : '';
   return html`<div class="setting-label"><strong>版本</strong><small>${u.current}${raw(s.text ? html` · <span class="version-status ${s.tone}">${s.text}</span>` : '')}</small></div><div class="row-actions">${raw(auto)}${raw(actionButtons(u, false))}</div>`;
 }
 

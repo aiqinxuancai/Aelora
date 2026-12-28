@@ -1,4 +1,4 @@
-import { esc, field, check, api, modal, toast, run, bytes, html, raw } from './core.js';
+import { esc, field, switchField, api, modal, toast, run, bytes, html, raw } from './core.js';
 
 const fields = [
   ['max-concurrent-downloads', '同时下载数', '3', 'number', 'min="1" max="20"'],
@@ -16,7 +16,7 @@ export function localTuning(s, trackers) {
     fields
       .map(([key, label, value, type, attrs]) => field(label, 'tuning-' + key, options[key] ?? value, type, attrs))
       .join('')
-  )}${raw(check('启用 DHT 节点发现', 'tuning-enable-dht', options['enable-dht'] !== 'false'))}${raw(check('启用 PEX 节点交换', 'tuning-enable-peer-exchange', options['enable-peer-exchange'] !== 'false'))}</div><p class="hint">总上传/下载限速保存后立即应用到运行中的本地服务（包括已有任务），单位为字节/秒，支持 K / M；服务未启动时将在启动后应用。其他调优参数保存后重启生效。HTTP 连接数与分片数不会增加 BT 节点。上传跑满时，可尝试限制为实测上行的 70%～80%。</p><p class="hint">Docker 和路由器需映射相同的 BT TCP / DHT UDP 端口，RPC 端口仅用于管理。</p><button type="button" id="diagnose-local">连接诊断</button></div><div class="settings-group"><h4>公共 Tracker</h4><div class="form-grid">${raw(check('自动更新并添加公共 Tracker', 'trackerAutoUpdate', s.trackerAutoUpdate))}${raw(field('更新间隔（小时）', 'trackerUpdateHours', s.trackerUpdateHours, 'number', 'min="1" max="168"'))}<label class="full">Tracker 列表来源（每行一个，最多 5 个）<textarea name="trackerSources" rows="3">${s.trackerSources}</textarea></label></div><p class="hint">适用于公共 BT；下载 PT 私有种子请关闭此项。更新作用于后续新任务，已有任务保留原配置。关闭后需重启本地服务。更新失败会保留上次有效列表。</p><p class="hint" id="tracker-status">${raw(trackerStatus(trackers))}</p><button type="button" id="update-trackers">保存并更新 Tracker</button></div>`;
+  )}${raw(switchField('启用 DHT 节点发现', 'tuning-enable-dht', options['enable-dht'] !== 'false'))}${raw(switchField('启用 PEX 节点交换', 'tuning-enable-peer-exchange', options['enable-peer-exchange'] !== 'false'))}</div><p class="hint">总上传/下载限速保存后立即应用到运行中的本地服务（包括已有任务），单位为字节/秒，支持 K / M；服务未启动时将在启动后应用。其他调优参数保存后重启生效。HTTP 连接数与分片数不会增加 BT 节点。上传跑满时，可尝试限制为实测上行的 70%～80%。</p><p class="hint">Docker 和路由器需映射相同的 BT TCP / DHT UDP 端口，RPC 端口仅用于管理。</p><button type="button" id="diagnose-local">连接诊断</button></div><div class="settings-group"><h4>公共 Tracker</h4><div class="form-grid">${raw(switchField('自动更新并添加公共 Tracker', 'trackerAutoUpdate', s.trackerAutoUpdate))}${raw(field('更新间隔（小时）', 'trackerUpdateHours', s.trackerUpdateHours, 'number', 'min="1" max="168"'))}<label class="full">Tracker 列表来源（每行一个，最多 5 个）<textarea name="trackerSources" rows="3">${s.trackerSources}</textarea></label></div><p class="hint">适用于公共 BT；下载 PT 私有种子请关闭此项。更新作用于后续新任务，已有任务保留原配置。关闭后需重启本地服务。更新失败会保留上次有效列表。</p><p class="hint" id="tracker-status">${raw(trackerStatus(trackers))}</p><button type="button" id="update-trackers">保存并更新 Tracker</button></div>`;
 }
 
 function trackerStatus(t) {

@@ -76,6 +76,8 @@ macOS 使用 `osx-x64` 或 `osx-arm64`，并以 `-p:IncludeNativeLibrariesForSel
 
 Release 对各平台的发布产物运行接口、下载和端口冲突测试。`tests/desktop_startup.py` 连续占用两个端口，验证最终地址、静态文件、单实例防多开及关闭桌面功能时的 API 拒绝行为。桌面 UI 测试模拟系统操作，不修改测试机器的自启和桌面。
 
+Windows 和 macOS 在 Release 构建后可单独运行 `python tests/desktop_lan.py`。测试要求有可用的私有 IPv4 地址，会用临时数据目录和随机密码短暂启动局域网监听，通过本机网卡地址验证登录、端口顺延、开关保存、冲突恢复和关闭连接，不会修改系统防火墙。
+
 macOS 打包时先运行 `scripts/bundle-macos.py` 准备平铺发布目录中的 `aria2/`，再由 `scripts/bundle-macos-app.py` 生成签名后的应用和 DMG。启用 Developer ID 签名和公证需要同时配置 GitHub Actions Secrets：`MACOS_CERT_P12`（Base64 的证书和私钥）、`MACOS_CERT_PASSWORD`、`APPLE_TEAM_ID`、`APPLE_NOTARY_KEY`（Base64 的 `.p8`）、`APPLE_NOTARY_KEY_ID` 和 `APPLE_NOTARY_ISSUER_ID`。全部留空时使用 ad-hoc 签名。
 
 `tests/macos_app.py <app> <dmg>` 挂载镜像并验证签名、从临时安装位置启动、下载、退出和会话恢复。存在 Aqua 登录会话时同时检查 LaunchServices 和菜单栏状态。

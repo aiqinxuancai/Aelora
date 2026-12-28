@@ -178,6 +178,72 @@ label {
   font-size: 13px;
   font-weight: 500;
 }
+/* One visual switch for native form fields and controlled actions (player and subscription menu). */
+.switch-field,
+button[role='switch'] {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  font-weight: 400;
+  line-height: 1.55;
+  cursor: pointer;
+}
+.switch-field > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+input[type='checkbox'][role='switch'],
+button[role='switch']::after {
+  content: '';
+  appearance: none;
+  flex: none;
+  box-sizing: border-box;
+  width: 42px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 20px;
+  background: var(--muted) radial-gradient(circle closest-side, #fff 94%, transparent 100%) 3px center / 18px 18px
+    no-repeat;
+  transition:
+    background-position 0.18s ease,
+    background-color 0.18s;
+}
+input[type='checkbox'][role='switch']:checked,
+button[role='switch'][aria-checked='true']::after {
+  background-color: var(--orange);
+  background-position: calc(100% - 3px) center;
+}
+input[role='switch']:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.switch-field:has(:disabled) {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+@media (prefers-reduced-motion: reduce) {
+  input[type='checkbox'][role='switch'],
+  button[role='switch']::after {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  input[type='checkbox'][role='switch'],
+  button[role='switch']::after {
+    forced-color-adjust: none;
+    background-color: ButtonText;
+    background-image: radial-gradient(circle closest-side, ButtonFace 94%, transparent 100%);
+  }
+  input[type='checkbox'][role='switch']:checked,
+  button[role='switch'][aria-checked='true']::after {
+    background-color: Highlight;
+    background-image: radial-gradient(circle closest-side, HighlightText 94%, transparent 100%);
+  }
+}
 label.check {
   flex-direction: row;
   align-items: center;
@@ -537,6 +603,9 @@ th:first-child {
   border-radius: 6px;
   font-size: 12px;
   white-space: nowrap;
+}
+.sub-menu button[role='switch'] {
+  justify-content: space-between;
 }
 .sub-menu button:hover {
   background: var(--surface2);
@@ -1177,48 +1246,17 @@ dialog[inert] {
   font-size: 13px;
   font-weight: 500;
 }
-.filter-field > label {
-  margin: 0;
+.filter-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
 }
-.filter-input {
-  position: relative;
-}
-.filter-input input {
-  display: block;
-  width: 100%;
-  padding-right: 48px;
-}
-.regex-toggle {
-  position: absolute;
-  right: 6px;
-  top: 0;
-  bottom: 0;
-  margin-block: auto;
-  transform: none;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
+.filter-heading .switch-field {
+  gap: 6px;
   color: var(--muted);
-  font-family: monospace;
-  font-size: 18px;
-  font-weight: 700;
-}
-.regex-toggle:hover {
-  transform: none;
-}
-.regex-toggle[aria-pressed='true'] {
-  background: var(--accent-soft);
-  color: var(--accent);
-  border-color: var(--accent);
-}
-.regex-toggle:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  font-size: 12px;
 }
 
 .anime-review {
@@ -1837,7 +1875,7 @@ button.danger-solid:hover {
 }
 .source-config {
   display: grid;
-  grid-template-columns: 150px 1fr minmax(220px, 320px);
+  grid-template-columns: 140px minmax(0, 1fr) min(36%, 320px);
   gap: 6px 16px;
   align-items: center;
 }
@@ -2696,7 +2734,57 @@ a.button[aria-disabled='true'] {
   padding: 7px 12px;
   font-size: 12px;
 }
-.compact-check {
+/* Desktop settings */
+#desktop .desktop-toggle {
+  flex-direction: row;
+  align-items: center;
+}
+.desktop-toggle label {
+  cursor: pointer;
+  align-self: flex-start;
+}
+.desktop-actions {
+  padding: 14px 0 18px;
+}
+.desktop-actions code {
+  overflow-wrap: anywhere;
+}
+#desktop-lan-panel .text-button {
+  padding: 0;
+  white-space: nowrap;
+}
+#desktop-lan-summary {
+  overflow-wrap: anywhere;
+}
+#desktop-lan-links:empty {
+  display: none;
+}
+#desktop-lan-refresh {
+  align-self: center;
+  font-size: 12px;
+}
+.lan-address {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 5px 0 8px;
+  font-size: 13px;
+}
+.lan-address code {
+  max-width: 100%;
+  padding: 6px 9px;
+  background: var(--surface2);
+  border-radius: 7px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+@media (max-width: 760px) {
+  #desktop-lan-refresh {
+    align-self: flex-start;
+  }
+}
+.row-actions .switch-field {
   gap: 6px;
   font-size: 12px;
   color: var(--muted);

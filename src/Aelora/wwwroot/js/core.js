@@ -121,8 +121,9 @@ export const empty = (title, description, art = 'parcel', actions = '') =>
   html`<div class="empty"><img src="/art/${art}.webp" alt=""><h3>${title}</h3><p>${description}</p>${raw(actions)}</div>`;
 export const field = (label, name, value = '', type = 'text', extra = '') =>
   html`<label>${label}<input name="${name}" type="${type}" value="${value}" ${raw(extra)}></label>`;
-export const check = (label, name, value = false) =>
-  html`<label class="check"><input name="${name}" type="checkbox" ${raw(value ? 'checked' : '')}>${label}</label>`;
+// Keep native keyboard interaction and boolean form serialization for on/off options.
+export const switchField = (label, name, value = false) =>
+  html`<label class="switch-field"><input name="${name}" type="checkbox" role="switch" ${raw(value ? 'checked' : '')}><span>${label}</span></label>`;
 export const nodeOptions = selected =>
   state.config.nodes
     .map(n => html`<option value="${n.id}" ${raw(n.id === selected ? 'selected' : '')}>${n.name}</option>`)

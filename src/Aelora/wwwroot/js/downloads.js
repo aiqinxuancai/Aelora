@@ -15,7 +15,6 @@ import {
   closeModal,
   empty,
   field,
-  check,
   bindForm,
   nodeOptions,
   reportResults,

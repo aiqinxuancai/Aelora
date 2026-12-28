@@ -636,7 +636,7 @@ body:has(.player-fullscreen-fallback) {
   min-height: 42px;
   font-size: 14px;
 }
-.player-drawer-body #player-danmaku[aria-pressed='true'],
+.player-drawer-body #player-danmaku[aria-checked='true'],
 .player-drawer-body details[open] > summary {
   background: var(--accent-soft);
   color: var(--accent);

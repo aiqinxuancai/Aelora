@@ -112,14 +112,14 @@
 - 对于 `第01话.mkv`，可在同一目录放置 `第01话.danmaku.xml` 或 `第01话.danmaku.json`。也支持 `第01话.xml` 和 `第01话.json`。有多份文件时，可在「弹幕设置」切换来源。
 - 「弹幕设置」也支持导入本机的 UTF-8 XML 或 JSON 文件。导入仅用于本次播放，文件留在浏览器里。单份文件上限为 10 MB。
 - 支持哔哩哔哩格式 XML 的滚动、逆向、顶部及底部弹幕。JSON 可用 `[{"time":12.5,"text":"弹幕内容","mode":"top"}]`，时间单位为秒，省略 `mode` 时使用滚动弹幕。
-- 用播放器的「弹幕」按钮开关显示，可在设置里调整不透明度。开关和不透明度保存在当前浏览器。弹幕按视频时间显示，暂停时会停住，跳转时会按新时间重排。使用网页全屏或整个播放器的系统全屏时，弹幕会继续显示。
+- 用播放器的「弹幕」开关控制显示，可在设置里调整不透明度。开关和不透明度保存在当前浏览器。弹幕按视频时间显示，暂停时会停住，跳转时会按新时间重排。使用网页全屏或整个播放器的系统全屏时，弹幕会继续显示。
 
 ### 自动获取在线弹幕
 
 可以从自己配置的弹弹play PC 远程服务按需获取弹幕。
 
 1. 在弹弹play PC 开启「媒体库远程访问」，让它的媒体库也收录并识别同一份视频。确认 Aelora 服务端可以访问弹弹play PC 显示的地址。 [弹弹play 远程访问说明](https://doc.dandanplay.com/function/medialibrary-remote-dandanplay.html)
-2. 在 Aelora 的「设置中心 → 媒体库 → 在线弹幕」填入弹弹play PC 的远程访问地址。如果启用了 API 验证，再填写 API 密钥。勾选启用后保存。
+2. 在 Aelora 的「设置中心 → 媒体库 → 在线弹幕」填入弹弹play PC 的远程访问地址。如果启用了 API 验证，再填写 API 密钥。开启「播放时自动从弹弹play PC 获取弹幕」后保存。
 3. 播放器优先使用同名弹幕文件。缺少同名文件且当前浏览器开启弹幕显示时，播放器会在后台查找同名且大小一致的视频，唯一匹配后自动获取。也可在「弹幕设置」手动请求这个来源。
 
 成功获取的弹幕按视频缓存两小时。查找或获取失败时，播放器继续播放，仍可切换已有来源或导入本地文件。该方式通过自己配置的 PC 端获取弹幕。 [PC 远程访问 API](https://doc.dandanplay.com/open/library-api.html)
@@ -264,11 +264,11 @@ AI 以 agent 方式工作：每一步自己决定调用哪个工具，根据结�
 | TMDB 搜索 / 详情 | 填写 TMDB API Key 后可用，按类别搜索剧集或电影 |
 | 网络搜索 | 使用「AI 网络搜索」设置的服务：默认 Keenable（无 Key 时走免费接口），也可选 DeepSeek 搜索等 |
 | 读取网页 | 只能读取搜索结果中出现过的网址；按「AI 读取网页」设置直接读取（不连接内网地址），或用 DeepSeek Fetch |
-| 查看图片 | AI 接口勾选了「模型支持识图」时可用：查看工具结果中出现过的图片（网页图片、Bangumi / TMDB 封面），每次最多 4 张，用来确认哪张是这部作品、这一季的海报 |
+| 查看图片 | AI 接口开启了「模型支持识图」时可用：查看工具结果中出现过的图片（网页图片、Bangumi / TMDB 封面），每次最多 4 张，用来确认哪张是这部作品、这一季的海报 |
 
 **DeepSeek 搜索与网页读取**：在「设置中心 → AI 与智能功能」把「AI 网络搜索」选为 DeepSeek 搜索，或把「AI 读取网页」选为 DeepSeek Fetch，就会调用 DeepSeek 的 [Search](https://api-docs.deepseek.com/zh-cn/api/search/) 与 [Fetch](https://api-docs.deepseek.com/zh-cn/api/fetch/) 接口。需要 DeepSeek API Key：可以单独填写；留空时使用 AI 接口中地址为 `api.deepseek.com` 的那个配置的 Key。两者按成功次数计费（官方价格为每千次 5 元）。DeepSeek Fetch 能读取更多需要渲染的网站，返回的 Markdown 中的图片也会交给「查看图片」；它失败时自动改为直接读取。
 
-**识图**：只有在 AI 接口配置中勾选「模型支持识图（图片输入）」后才会发送图片，请确认所用模型确实支持图片输入（例如 GPT-4o、Claude、Gemini 的多模态模型）。图片以各协议自己的格式随消息发送（OpenAI 兼容接口的 `image_url`、Responses 的 `input_image`、Claude 的 base64 图片、Gemini 的 `inline_data`），只接受 JPEG、PNG、WebP、GIF，单张不超过 4 MB，图片地址同样只能是公网地址。
+**识图**：只有在 AI 接口配置中开启「模型支持识图（图片输入）」后才会发送图片，请确认所用模型确实支持图片输入（例如 GPT-4o、Claude、Gemini 的多模态模型）。图片以各协议自己的格式随消息发送（OpenAI 兼容接口的 `image_url`、Responses 的 `input_image`、Claude 的 base64 图片、Gemini 的 `inline_data`），只接受 JPEG、PNG、WebP、GIF，单张不超过 4 MB，图片地址同样只能是公网地址。
 
 AI 收到的是文件夹名、最多 20 个文件名、类别、季度、年份和订阅名称。结论有三种：
 

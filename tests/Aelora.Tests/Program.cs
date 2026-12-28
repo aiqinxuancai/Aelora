@@ -207,6 +207,20 @@ Test("Desktop features reject Docker, headless override and unsupported platform
     Assert(!DesktopService.IsDesktop(true, null, null, null, true));
     Assert(!DesktopService.IsDesktop(false, null, null, null, false));
 });
+Test("Desktop LAN only publishes private IPv4 addresses and distinguishes loopback from LAN", () =>
+{
+    foreach (var address in new[] { "10.0.0.1", "172.16.0.1", "172.31.255.254", "192.168.1.1" })
+    {
+        Assert(DesktopLan.IsPrivateIPv4(System.Net.IPAddress.Parse(address)));
+        Assert(!DesktopLan.IsLocal(System.Net.IPAddress.Parse(address)));
+    }
+    foreach (var address in new[] { "0.0.0.0", "127.0.0.1", "10::1", "::1", "fc00::1", "169.254.1.1", "100.64.1.1", "172.15.255.255", "172.32.0.1", "192.169.1.1", "203.0.113.1" })
+        Assert(!DesktopLan.IsPrivateIPv4(System.Net.IPAddress.Parse(address)));
+    Assert(DesktopLan.IsLocal(System.Net.IPAddress.Loopback));
+    Assert(DesktopLan.IsLocal(System.Net.IPAddress.IPv6Loopback));
+    Assert(DesktopLan.IsLocal(System.Net.IPAddress.Loopback.MapToIPv6()));
+    Assert(!DesktopLan.IsLocal(null));
+});
 Test("Desktop browser URL follows final binding, wildcard and IPv6", () =>
 {
     Assert(DesktopService.LocalUrl(["http://0.0.0.0:8082"]) == "http://localhost:8082/");

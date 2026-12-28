@@ -1,4 +1,5 @@
 using Aelora.Endpoints;
+using Aelora.Services;
 
 namespace Aelora.Hosting;
 
@@ -9,7 +10,8 @@ public static class AeloraPipeline
     /// <summary>Security headers and API guards, static files, authentication and every endpoint, with the SPA as fallback.</summary>
     public static void UseAelora(this WebApplication app)
     {
-        app.Use((context, next) => Guard(context, next, app.Logger));
+        var lan = app.Services.GetService<DesktopLan>();
+        app.Use((context, next) => Guard(context, next, app.Logger, lan));
         app.UseDefaultFiles();
         app.UseStaticFiles();
         app.UseRateLimiter();
@@ -34,11 +36,19 @@ public static class AeloraPipeline
     /// Adds the security headers. API calls that change state must carry the X-Aelora header (a form on another site cannot
     /// set it), and failures become JSON errors the page can show.
     /// </summary>
-    private static async Task Guard(HttpContext context, RequestDelegate next, ILogger logger)
+    private static async Task Guard(HttpContext context, RequestDelegate next, ILogger logger, DesktopLan? lan)
     {
         context.Response.Headers.XContentTypeOptions = "nosniff";
         context.Response.Headers["Referrer-Policy"] = "same-origin";
         context.Response.Headers["Content-Security-Policy"] = ContentSecurityPolicy;
+        // Also gate requests on existing connections while Kestrel drains an endpoint being removed.
+        if (lan is not null && (!lan.Allows(context.Connection.RemoteIpAddress) ||
+            (context.Request.Path.StartsWithSegments("/api/desktop") && !DesktopLan.IsLocal(context.Connection.RemoteIpAddress))))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await context.Response.WriteAsJsonAsync(new { error = "请在运行 Aelora 的电脑上通过本机地址操作" });
+            return;
+        }
         if (context.Request.Path.StartsWithSegments("/api"))
         {
             context.Response.Headers.CacheControl = "no-store";

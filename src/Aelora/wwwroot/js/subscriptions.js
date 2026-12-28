@@ -13,7 +13,7 @@ import {
   heading,
   empty,
   field,
-  check,
+  switchField,
   bindForm,
   nodeOptions,
   time,
@@ -75,7 +75,7 @@ function subscriptionCard(s, showNode) {
       <div class="sub-meta"><span class="sub-status ${s.enabled && s.lastError ? 'error' : ''}">${status}</span>${raw(meta)}</div>
       <div class="sub-tags">${raw(extra.join('') || '<span class="sub-rule">全部发布</span>')}</div>
     </div>
-    <div class="sub-actions"><button data-edit="${id}" aria-label="编辑：${s.name}" title="编辑">${raw(icon('edit'))}</button><details class="sub-more"><summary aria-label="${s.name}：更多操作" title="更多操作">${raw(icon('more'))}</summary><div class="sub-menu"><button data-history="${id}">查看历史</button><button data-check="${id}">立即检查</button><button data-redownload="${id}">重新下载全部</button><button data-toggle="${id}">${raw(s.enabled ? '暂停订阅' : '启用订阅')}</button><button data-delete="${id}" class="danger">删除订阅</button></div></details></div></article>`;
+    <div class="sub-actions"><button data-edit="${id}" aria-label="编辑：${s.name}" title="编辑">${raw(icon('edit'))}</button><details class="sub-more"><summary aria-label="${s.name}：更多操作" title="更多操作">${raw(icon('more'))}</summary><div class="sub-menu"><button data-history="${id}">查看历史</button><button data-check="${id}">立即检查</button><button data-redownload="${id}">重新下载全部</button><button data-toggle="${id}" role="switch" aria-checked="${s.enabled}">自动检查</button><button data-delete="${id}" class="danger">删除订阅</button></div></details></div></article>`;
 }
 
 const statuses = [
@@ -263,7 +263,7 @@ function deleteSubscription(s) {
     '删除订阅',
     html`<form id="delete-sub-form" class="stack"><p>确定删除订阅「<b>${s.name}</b>」吗？删除后不再检查更新，订阅历史一并移除。</p>${raw(
       local
-        ? html`<div class="delete-files"><label class="check"><input type="checkbox" name="deleteFiles" disabled>同时删除有归属记录的本机文件</label><p class="hint" id="delete-files-summary" role="status">正在查找此订阅下载的文件…</p><div class="delete-file-list" id="delete-file-list" hidden></div><details id="legacy-subscription-files"><summary>选择旧文件</summary><div class="legacy-subscription-browser"><p class="hint">请核对要删除的文件。快捷选择仅作用于当前目录。</p><div class="legacy-directory"><button type="button" class="compact" data-legacy-parent hidden>上一级</button><span class="hint" data-legacy-directory></span></div><p class="hint" data-legacy-status role="status"></p><div class="legacy-file-actions" data-legacy-actions role="group" aria-label="当前目录快捷选择" hidden><button type="button" data-legacy-select="all">全选文件</button><button type="button" data-legacy-select="video">仅选视频</button><button type="button" data-legacy-select="non-video">仅选非视频</button><button type="button" data-legacy-select="subtitle">仅选字幕</button><button type="button" data-legacy-select="clear">清空本目录选择</button></div><div class="delete-file-list" data-legacy-entries></div></div></details><details id="selected-subscription-files" hidden><summary></summary><div class="delete-file-list"></div></details></div><p class="hint">删除有归属记录的文件时，未完成的任务会先停止并从下载列表移除。删除的文件无法恢复。</p>`
+        ? html`<div class="delete-files"><label class="switch-field"><input type="checkbox" role="switch" name="deleteFiles" disabled>同时删除有归属记录的本机文件</label><p class="hint" id="delete-files-summary" role="status">正在查找此订阅下载的文件…</p><div class="delete-file-list" id="delete-file-list" hidden></div><details id="legacy-subscription-files"><summary>选择旧文件</summary><div class="legacy-subscription-browser"><p class="hint">请核对要删除的文件。快捷选择仅作用于当前目录。</p><div class="legacy-directory"><button type="button" class="compact" data-legacy-parent hidden>上一级</button><span class="hint" data-legacy-directory></span></div><p class="hint" data-legacy-status role="status"></p><div class="legacy-file-actions" data-legacy-actions role="group" aria-label="当前目录快捷选择" hidden><button type="button" data-legacy-select="all">全选文件</button><button type="button" data-legacy-select="video">仅选视频</button><button type="button" data-legacy-select="non-video">仅选非视频</button><button type="button" data-legacy-select="subtitle">仅选字幕</button><button type="button" data-legacy-select="clear">清空本目录选择</button></div><div class="delete-file-list" data-legacy-entries></div></div></details><details id="selected-subscription-files" hidden><summary></summary><div class="delete-file-list"></div></details></div><p class="hint">删除有归属记录的文件时，未完成的任务会先停止并从下载列表移除。删除的文件无法恢复。</p>`
         : html`<p class="hint">已下载的任务和文件会保留。此订阅下载到远程节点「${node}」，无法从这里删除那里的文件。</p>`
     )}<div class="form-actions"><button type="button" id="cancel-delete-sub">取消</button><button type="submit" class="primary danger-solid">删除订阅</button></div></form>`
   );
@@ -460,15 +460,14 @@ function bindOldSubscriptionFiles(form, path, selection, onChange) {
 }
 
 function filterField(label, name, value, regexName, enabled) {
-  return html`<div class="filter-field"><label for="sub-${name}">${label}</label><div class="filter-input"><input id="sub-${name}" name="${name}" value="${value}"><button type="button" class="regex-toggle" data-regex="${regexName}" aria-label="${label}：使用正则表达式" title="使用正则表达式" aria-pressed="${!!enabled}"><span aria-hidden="true">.*</span></button></div></div>`;
-}
-function regexOptions(form) {
-  return Object.fromEntries(
-    [...form.querySelectorAll('[data-regex]')].map(button => [
-      button.dataset.regex,
-      button.getAttribute('aria-pressed') === 'true'
-    ])
-  );
+  return html`<div class="filter-field">
+    <div class="filter-heading">
+      <label for="sub-${name}">${label}</label>
+      <label class="switch-field" title="使用正则表达式">正则<input type="checkbox" role="switch" name="${regexName}"
+        aria-label="${label}：使用正则表达式" ${raw(enabled ? 'checked' : '')}></label>
+    </div>
+    <input id="sub-${name}" name="${name}" value="${value}">
+  </div>`;
 }
 
 export function editSubscription(source = {}) {
@@ -497,17 +496,10 @@ export function editSubscription(source = {}) {
         'isExcludeFilterRegex',
         s.isExcludeFilterRegex ?? s.isFilterRegex
       )
-    )}</div><div class="full stack">${raw(check('启用自动检查', 'enabled', s.enabled))}${raw(!source.id ? check('仅追更：首次检查跳过已有资源，不下载', 'skipExisting', s.skipExisting) : '')}</div></div><div class="form-actions"><button type="button" id="preview-sub">预览匹配</button><button type="submit" class="primary">保存订阅</button></div></form>`
+    )}</div><div class="full stack">${raw(switchField('启用自动检查', 'enabled', s.enabled))}${raw(!source.id ? switchField('仅追更：首次检查跳过已有资源，不下载', 'skipExisting', s.skipExisting) : '')}</div></div><div class="form-actions"><button type="button" id="preview-sub">预览匹配</button><button type="submit" class="primary">保存订阅</button></div></form>`
   );
   bindDirectory($('#sub-form'), true);
   bindAutofill($('#sub-form'));
-  $('#sub-form')
-    .querySelectorAll('[data-regex]')
-    .forEach(
-      button =>
-        (button.onclick = () =>
-          button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true')))
-    );
   let previewing = false;
   async function preview(data, confirmSave = false) {
     const form = $('#sub-form');
@@ -547,7 +539,7 @@ export function editSubscription(source = {}) {
         missingName
           ? html`<p><strong>作品目录名未填写</strong></p><p class="hint">RSS 名称：${result.title}</p>${raw(
               suggested
-                ? html`<label class="check"><input type="checkbox" data-use-feed-name checked><span>使用「<strong>${suggested}</strong>」作为作品目录名</span></label><p class="hint">取消勾选将保持作品目录名留空。</p>`
+                ? html`<label class="switch-field"><input type="checkbox" role="switch" data-use-feed-name checked><span>使用「<strong>${suggested}</strong>」作为作品目录名</span></label><p class="hint">关闭后，作品目录名将留空。</p>`
                 : '<p class="hint">未能从 RSS 名称生成有效的目录名。确认后将保持留空，也可以返回手动填写。</p>'
             )}`
           : '<p><strong>确认下载目录</strong></p>'
@@ -588,11 +580,12 @@ export function editSubscription(source = {}) {
         url: form.elements.url.value,
         filter: form.elements.filter.value,
         excludeFilter: form.elements.excludeFilter.value,
-        ...regexOptions(form)
+        isFilterRegex: form.elements.isFilterRegex.checked,
+        isExcludeFilterRegex: form.elements.isExcludeFilterRegex.checked
       });
     }, e.target);
-  bindForm('#sub-form', async (data, form) => {
-    const payload = { ...s, ...data, ...regexOptions(form) };
+  bindForm('#sub-form', async data => {
+    const payload = { ...s, ...data };
     if (!(await preview(payload, true))) return;
     const saved = await api('/subscriptions', 'POST', payload);
     if (!source.id) {

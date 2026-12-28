@@ -6,16 +6,18 @@ namespace Aelora.Endpoints;
 
 public static class ConfigurationEndpoints
 {
-    public sealed record DesktopStartup(bool Enabled);
+    public sealed record DesktopToggle(bool Enabled);
     public sealed record DesktopFolder(string Target);
     public static void MapConfiguration(this RouteGroupBuilder api)
     {
-        api.MapGet("/state", (StateStore store, LocalAriaService local, SubscriptionService subs, DesktopService desktop, UpdateService updates, IConfiguration config) =>
+        api.MapGet("/state", (HttpContext context, StateStore store, LocalAriaService local, SubscriptionService subs, DesktopService desktop, UpdateService updates, IConfiguration config) =>
         {
             var (nodes, selectedNodeId, settings, notices, trackers) = store.Query(s => (s.Nodes, s.SelectedNodeId, s.Settings, s.Notices, s.Trackers));
-            return new { nodes, selectedNodeId, settings, notices, desktop = desktop.Status(), local = new { local.Running, local.Error }, trackers, checking = subs.Checking, auth = AuthEndpoints.Status(store, config), update = updates.Status() };
+            return new { nodes, selectedNodeId, settings, notices, desktop = desktop.Status(DesktopLan.IsLocal(context.Connection.RemoteIpAddress)), local = new { local.Running, local.Error }, trackers, checking = subs.Checking, auth = AuthEndpoints.Status(store, config), update = updates.Status() };
         });
-        api.MapPut("/desktop/autostart", (DesktopStartup input, DesktopService desktop) => { desktop.SetAutoStart(input.Enabled); return desktop.Status(); });
+        api.MapGet("/desktop/lan", (DesktopService desktop) => desktop.RequireLan().RefreshAsync());
+        api.MapPut("/desktop/lan", (DesktopToggle input, DesktopService desktop) => desktop.RequireLan().RefreshAsync(input.Enabled));
+        api.MapPut("/desktop/autostart", (DesktopToggle input, DesktopService desktop) => { desktop.SetAutoStart(input.Enabled); return desktop.Status(); });
         api.MapPost("/desktop/shortcut", async (DesktopService desktop, CancellationToken ct) => new { path = await desktop.CreateShortcut(ct) });
         api.MapPost("/desktop/open-folder", (DesktopFolder input, DesktopService desktop) => new { path = desktop.OpenFolder(input.Target) });
         api.MapPost("/desktop/quit", (DesktopService desktop) => { desktop.RequestQuit(); return Results.Ok(new { ok = true }); });

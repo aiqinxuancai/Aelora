@@ -13,7 +13,7 @@ import {
   heading,
   icon,
   field,
-  check,
+  switchField,
   bindForm,
   refreshConfig,
   formData,
@@ -57,7 +57,7 @@ export async function settings() {
   const s = state.config.settings;
   const auth = state.config.auth || { passwordRequired: false, managedByEnv: false };
   $('#content').innerHTML =
-    html`${raw(heading('设置中心'))}<div class="settings-single-page"><nav id="settings-links" aria-label="设置分区"></nav><div class="settings-content"><form id="settings-form">${raw(generalSection(auth, state.config.update))}${raw(desktopSettings(state.config.desktop))}<section class="settings-section" id="nodes" data-section="nodes"><div class="section-header"><h2>下载节点</h2><p class="section-desc">管理本地和远程 Aria2 下载节点</p><button type="button" id="new-node" class="header-action">＋ 添加远程节点</button></div><div class="settings-group"><div class="nodes-list">${raw(
+    html`${raw(heading('设置中心'))}<div class="settings-single-page"><nav id="settings-links" aria-label="设置分区"></nav><div class="settings-content"><form id="settings-form">${raw(generalSection(auth, state.config.update))}${raw(desktopSettings(state.config.desktop, auth))}<section class="settings-section" id="nodes" data-section="nodes"><div class="section-header"><h2>下载节点</h2><p class="section-desc">管理本地和远程 Aria2 下载节点</p><button type="button" id="new-node" class="header-action">＋ 添加远程节点</button></div><div class="settings-group"><div class="nodes-list">${raw(
       state.config.nodes
         .map(
           n =>
@@ -72,7 +72,7 @@ export async function settings() {
             )}</div></div>`
         )
         .join('')
-    )}${raw(state.config.local.error ? html`<div class="callout error">${state.config.local.error}</div>` : '')}</div></div></section><section class="settings-section" id="download" data-section="download"><div class="section-header"><h2>下载设置</h2><p class="section-desc">配置本地 Aria2 和自动订阅</p></div><div class="settings-group"><h4>本地 Aria2 服务</h4><div class="form-grid">${raw(check('启用服务器本地 Aria2', 'localEnabled', s.localEnabled))}${raw(field('RPC 端口', 'localRpcPort', s.localRpcPort, 'number', 'min="1024" max="65535"'))}${raw(field('执行文件路径', 'aria2Executable', s.aria2Executable, 'text', 'placeholder="留空自动查找"'))}${raw(field('本地下载目录', 'downloadDirectory', s.downloadDirectory, 'text', 'required'))}</div></div>${raw(localTuning(s, state.config.trackers))}<div class="settings-group"><h4>订阅与网络</h4><div class="form-grid">${raw(
+    )}${raw(state.config.local.error ? html`<div class="callout error">${state.config.local.error}</div>` : '')}</div></div></section><section class="settings-section" id="download" data-section="download"><div class="section-header"><h2>下载设置</h2><p class="section-desc">配置本地 Aria2 和自动订阅</p></div><div class="settings-group"><h4>本地 Aria2 服务</h4><div class="form-grid">${raw(switchField('启用服务器本地 Aria2', 'localEnabled', s.localEnabled))}${raw(field('RPC 端口', 'localRpcPort', s.localRpcPort, 'number', 'min="1024" max="65535"'))}${raw(field('执行文件路径', 'aria2Executable', s.aria2Executable, 'text', 'placeholder="留空自动查找"'))}${raw(field('本地下载目录', 'downloadDirectory', s.downloadDirectory, 'text', 'required'))}</div></div>${raw(localTuning(s, state.config.trackers))}<div class="settings-group"><h4>订阅与网络</h4><div class="form-grid">${raw(
       field(
         '订阅检查间隔（分钟）',
         'subscriptionIntervalMinutes',
@@ -80,7 +80,7 @@ export async function settings() {
         'number',
         'min="1" max="1440"'
       )
-    )}<div class="full mikan-sites"><label>Mikan 站点（每行一个，靠前的优先）<textarea name="mikanSites" rows="3" required spellcheck="false" autocomplete="off">${(s.mikanSites || []).join('\n')}</textarea></label><div class="mikan-site-status"><div id="mikan-site-status" role="status" aria-live="polite">正在检测站点…</div><button type="button" id="mikan-check" class="compact">重新检测</button></div><p class="hint">程序启动时在后台检测，选用最靠前的可访问站点，修改站点或网络代理并保存后重新检测；访问时直接使用选中的站点，不再逐次检测。番剧日历、详情、海报、搜索、RSS 订阅都通过选中的站点（经网络代理）获取，种子下载失败时依次尝试其他站点。站点中途无法访问时，点「重新检测」即可改用其他站点。</p></div><div class="full">${raw(check('由服务端经代理预取种子文件（推荐）', 'proxyTorrentDownloads', s.proxyTorrentDownloads ?? true))}<p class="hint">.torrent 链接与 Torznab 下载链接先由 Web 服务经网络代理下载并校验，站点跳转到磁力链时自动改用磁力链。Mikan 种子始终如此处理。</p></div><div class="full">${raw(
+    )}<div class="full mikan-sites"><label>Mikan 站点（每行一个，靠前的优先）<textarea name="mikanSites" rows="3" required spellcheck="false" autocomplete="off">${(s.mikanSites || []).join('\n')}</textarea></label><div class="mikan-site-status"><div id="mikan-site-status" role="status" aria-live="polite">正在检测站点…</div><button type="button" id="mikan-check" class="compact">重新检测</button></div><p class="hint">程序启动时在后台检测，选用最靠前的可访问站点，修改站点或网络代理并保存后重新检测；访问时直接使用选中的站点，不再逐次检测。番剧日历、详情、海报、搜索、RSS 订阅都通过选中的站点（经网络代理）获取，种子下载失败时依次尝试其他站点。站点中途无法访问时，点「重新检测」即可改用其他站点。</p></div><div class="full">${raw(switchField('由服务端经代理预取种子文件（推荐）', 'proxyTorrentDownloads', s.proxyTorrentDownloads ?? true))}<p class="hint">.torrent 链接与 Torznab 下载链接先由 Web 服务经网络代理下载并校验，站点跳转到磁力链时自动改用磁力链。Mikan 种子始终如此处理。</p></div><div class="full">${raw(
       field(
         '网络代理地址',
         'proxyUrl',
@@ -103,7 +103,7 @@ export async function settings() {
               .join('')
           )}</div>`
         : '<div class="empty-state"><p class="hint">尚未配置 AI 接口，点击右上角「添加 AI 接口」开始。</p></div>'
-    )}</div><div class="settings-group"><h4>AI 功能开关</h4><div class="form-grid">${raw(check('查看详情时自动翻译简介', 'translateSummary', s.translateSummary))}${raw(check('查看详情时自动生成评析', 'autoReview', s.autoReview))}</div></div><div class="settings-group"><h4>第三方服务密钥</h4><div class="form-grid">${raw(
+    )}</div><div class="settings-group"><h4>AI 功能开关</h4><div class="form-grid">${raw(switchField('查看详情时自动翻译简介', 'translateSummary', s.translateSummary))}${raw(switchField('查看详情时自动生成评析', 'autoReview', s.autoReview))}</div></div><div class="settings-group"><h4>第三方服务密钥</h4><div class="form-grid">${raw(
       field(
         'TMDB API Key',
         'tmdbApiKey',
@@ -152,7 +152,7 @@ export async function settings() {
         'password',
         'autocomplete="off" placeholder="留空时使用 DeepSeek AI 接口的 Key"'
       )
-    )}${raw(field('Brave Search API Key', 'braveApiKey', s.braveApiKey, 'password', 'autocomplete="off"'))}${raw(field('Serper API Key', 'serperApiKey', s.serperApiKey, 'password', 'autocomplete="off"'))}${raw(field('SerpApi Key', 'serpApiKey', s.serpApiKey, 'password', 'autocomplete="off"'))}${raw(field('Tavily API Key', 'tavilyApiKey', s.tavilyApiKey, 'password', 'autocomplete="off"'))}</div><p class="hint">所选 AI 接口用于翻译、评析、订阅信息补全、文件整理与推送标题精简。TMDB 提供番剧元数据。评析可自主搜索、读取网页并调查原作，结果长期保存，切换模型后仍可查看。AI 评析与 AI 刮削的网络搜索默认使用 Keenable：不填 Key 时走免费接口（只发送检索词和应用名，请求次数受限），填写 Key 可提高额度。所选服务优先，失败时自动尝试其他可用服务（其余服务需要填写 Key）。网页正文抓取无需密钥，仅支持公开静态页面。</p></div></section><section class="settings-section" id="notification" data-section="notification"><div class="section-header"><h2>通知推送</h2><p class="section-desc">下载完成时接收即时通知</p></div><div class="settings-group"><h4>PushDeer 配置</h4><div class="form-grid">${raw(check('启用 PushDeer 下载完成推送', 'pushEnabled', s.pushEnabled))}${raw(field('PushDeer Key', 'pushKey', s.pushKey, 'password', 'autocomplete="off"'))}<div class="full">${raw(field('推送接口地址', 'pushEndpoint', s.pushEndpoint, 'url', 'required'))}</div></div><button type="button" id="test-push" class="secondary-action" style="margin-top:12px"><span>${raw(icon('check'))}</span><div><strong>测试 PushDeer</strong><small>保存当前设置并发送测试通知</small></div></button></div><div class="settings-group"><h4>Bark 配置</h4><div class="form-grid">${raw(check('启用 Bark 下载完成推送', 'barkEnabled', s.barkEnabled))}${raw(field('Bark 设备 Key', 'barkKey', s.barkKey, 'password', 'autocomplete="off"'))}<div class="full">${raw(
+    )}${raw(field('Brave Search API Key', 'braveApiKey', s.braveApiKey, 'password', 'autocomplete="off"'))}${raw(field('Serper API Key', 'serperApiKey', s.serperApiKey, 'password', 'autocomplete="off"'))}${raw(field('SerpApi Key', 'serpApiKey', s.serpApiKey, 'password', 'autocomplete="off"'))}${raw(field('Tavily API Key', 'tavilyApiKey', s.tavilyApiKey, 'password', 'autocomplete="off"'))}</div><p class="hint">所选 AI 接口用于翻译、评析、订阅信息补全、文件整理与推送标题精简。TMDB 提供番剧元数据。评析可自主搜索、读取网页并调查原作，结果长期保存，切换模型后仍可查看。AI 评析与 AI 刮削的网络搜索默认使用 Keenable：不填 Key 时走免费接口（只发送检索词和应用名，请求次数受限），填写 Key 可提高额度。所选服务优先，失败时自动尝试其他可用服务（其余服务需要填写 Key）。网页正文抓取无需密钥，仅支持公开静态页面。</p></div></section><section class="settings-section" id="notification" data-section="notification"><div class="section-header"><h2>通知推送</h2><p class="section-desc">下载完成时接收即时通知</p></div><div class="settings-group"><h4>PushDeer 配置</h4><div class="form-grid">${raw(switchField('启用 PushDeer 下载完成推送', 'pushEnabled', s.pushEnabled))}${raw(field('PushDeer Key', 'pushKey', s.pushKey, 'password', 'autocomplete="off"'))}<div class="full">${raw(field('推送接口地址', 'pushEndpoint', s.pushEndpoint, 'url', 'required'))}</div></div><button type="button" id="test-push" class="secondary-action" style="margin-top:12px"><span>${raw(icon('check'))}</span><div><strong>测试 PushDeer</strong><small>保存当前设置并发送测试通知</small></div></button></div><div class="settings-group"><h4>Bark 配置</h4><div class="form-grid">${raw(switchField('启用 Bark 下载完成推送', 'barkEnabled', s.barkEnabled))}${raw(field('Bark 设备 Key', 'barkKey', s.barkKey, 'password', 'autocomplete="off"'))}<div class="full">${raw(
       field(
         'Bark 服务地址',
         'barkEndpoint',
@@ -160,7 +160,7 @@ export async function settings() {
         'url',
         'required placeholder="https://api.day.app/"'
       )
-    )}</div></div><p class="hint">从 Bark App 获取设备 Key。支持自建服务，只需填写服务地址，自动补上 /push。两个渠道可独立启用；测试通知不受开关限制。</p><button type="button" id="test-bark" class="secondary-action" style="margin-top:12px"><span>${raw(icon('check'))}</span><div><strong>测试 Bark</strong><small>保存当前设置并发送测试通知</small></div></button></div><div class="settings-group"><h4>AI 精简标题</h4><div class="form-grid">${raw(check('用 AI 提取剧集名和集数作为推送标题', 'aiPushTitle', s.aiPushTitle))}</div><p class="hint">开启后，所选 AI 接口会从文件名和下载目录中提取中文作品名和集数，推送「葬送的芙莉莲 第2季 第05集」这样的简短标题，代替冗长的原始文件名；只有外文名时使用通行的中文译名。未配置 AI、识别失败或 30 秒内无响应时，仍按原文件名推送。开启后，测试按钮会用一个示例发布名演示效果。</p></div><div class="settings-group"><h4>推送中的播放链接</h4><div class="form-grid"><div class="full">${raw(
+    )}</div></div><p class="hint">从 Bark App 获取设备 Key。支持自建服务，只需填写服务地址，自动补上 /push。两个渠道可独立启用；测试通知不受开关限制。</p><button type="button" id="test-bark" class="secondary-action" style="margin-top:12px"><span>${raw(icon('check'))}</span><div><strong>测试 Bark</strong><small>保存当前设置并发送测试通知</small></div></button></div><div class="settings-group"><h4>AI 精简标题</h4><div class="form-grid">${raw(switchField('用 AI 提取剧集名和集数作为推送标题', 'aiPushTitle', s.aiPushTitle))}</div><p class="hint">开启后，所选 AI 接口会从文件名和下载目录中提取中文作品名和集数，推送「葬送的芙莉莲 第2季 第05集」这样的简短标题，代替冗长的原始文件名；只有外文名时使用通行的中文译名。未配置 AI、识别失败或 30 秒内无响应时，仍按原文件名推送。开启后，测试按钮会用一个示例发布名演示效果。</p></div><div class="settings-group"><h4>推送中的播放链接</h4><div class="form-grid"><div class="full">${raw(
       field(
         '外部访问地址',
         'publicUrl',
@@ -168,7 +168,7 @@ export async function settings() {
         'url',
         'placeholder="https://aelora.example.com（留空则不附带链接）"'
       )
-    )}</div></div><p class="hint">填写从手机等设备访问本站的地址（如反向代理后的域名）。本地下载的视频完成后，推送会附带播放页链接：Bark 点击通知直接打开，PushDeer 显示在正文中。若已设置访问密码，打开时需要登录。</p></div></section><section class="settings-section" id="backup" data-section="backup"><div class="section-header"><h2>备份与同步</h2><p class="section-desc">订阅数据的导入导出与云端同步</p></div><div class="settings-group"><h4>本地备份</h4><div class="backup-actions"><a href="/api/backup" download class="secondary-action"><span>${raw(icon('download'))}</span><div><strong>导出订阅 JSON</strong><small>下载完整备份文件</small></div></a><button type="button" id="import-backup" class="secondary-action"><span>${raw(icon('upload'))}</span><div><strong>导入订阅数据</strong><small>从备份文件恢复</small></div></button></div><input type="file" id="backup-file" accept=".json" hidden></div><div class="settings-group"><h4>OSS 云端同步</h4><div class="form-grid">${raw(check('启用定时自动同步', 'ossAutoSync', s.oss.autoSync))}${raw(field('同步间隔（分钟）', 'ossIntervalMinutes', s.oss.intervalMinutes || 30, 'number', 'min="1" max="1440"'))}${raw(field('OSS Endpoint', 'ossEndpoint', s.oss.endpoint, 'url', 'placeholder="对象存储服务地址"'))}${raw(field('Bucket 名称', 'ossBucket', s.oss.bucket, 'text', 'placeholder="存储桶名称"'))}${raw(field('Access Key ID', 'ossAccessKeyId', s.oss.accessKeyId, 'text', 'placeholder="访问密钥 ID"'))}${raw(
+    )}</div></div><p class="hint">填写从手机等设备访问本站的地址（如反向代理后的域名）。本地下载的视频完成后，推送会附带播放页链接：Bark 点击通知直接打开，PushDeer 显示在正文中。若已设置访问密码，打开时需要登录。</p></div></section><section class="settings-section" id="backup" data-section="backup"><div class="section-header"><h2>备份与同步</h2><p class="section-desc">订阅数据的导入导出与云端同步</p></div><div class="settings-group"><h4>本地备份</h4><div class="backup-actions"><a href="/api/backup" download class="secondary-action"><span>${raw(icon('download'))}</span><div><strong>导出订阅 JSON</strong><small>下载完整备份文件</small></div></a><button type="button" id="import-backup" class="secondary-action"><span>${raw(icon('upload'))}</span><div><strong>导入订阅数据</strong><small>从备份文件恢复</small></div></button></div><input type="file" id="backup-file" accept=".json" hidden></div><div class="settings-group"><h4>OSS 云端同步</h4><div class="form-grid">${raw(switchField('启用定时自动同步', 'ossAutoSync', s.oss.autoSync))}${raw(field('同步间隔（分钟）', 'ossIntervalMinutes', s.oss.intervalMinutes || 30, 'number', 'min="1" max="1440"'))}${raw(field('OSS Endpoint', 'ossEndpoint', s.oss.endpoint, 'url', 'placeholder="对象存储服务地址"'))}${raw(field('Bucket 名称', 'ossBucket', s.oss.bucket, 'text', 'placeholder="存储桶名称"'))}${raw(field('Access Key ID', 'ossAccessKeyId', s.oss.accessKeyId, 'text', 'placeholder="访问密钥 ID"'))}${raw(
       field(
         'Access Key Secret',
         'ossAccessKeySecret',
@@ -625,10 +625,10 @@ const SOURCES = [
 function sourcesSection(s) {
   const sources = s.animeSources || {};
   const endpoints = sources.torznab || [];
-  return html`<section class="settings-section" id="sources" data-section="sources"><div class="section-header"><h2>资源搜索源</h2><p class="section-desc">「发现番剧 → 资源搜索」与番剧详情补源使用的下载站</p><button type="button" id="new-torznab" class="header-action">＋ 添加 Torznab</button></div><div class="settings-group"><h4>内置下载源</h4><div class="source-config-list"><div class="source-config">${raw(check('Mikan', 'src-mikan-enabled', sources.mikan?.enabled ?? true))}<small class="hint">番剧条目与字幕组资源；搜索时在结果上方列出匹配的番剧，点开可订阅字幕组</small><small class="hint">使用「下载设置 → Mikan 站点」中选中的站点</small></div>${raw(
+  return html`<section class="settings-section" id="sources" data-section="sources"><div class="section-header"><h2>资源搜索源</h2><p class="section-desc">「发现番剧 → 资源搜索」与番剧详情补源使用的下载站</p><button type="button" id="new-torznab" class="header-action">＋ 添加 Torznab</button></div><div class="settings-group"><h4>内置下载源</h4><div class="source-config-list"><div class="source-config">${raw(switchField('Mikan', 'src-mikan-enabled', sources.mikan?.enabled ?? true))}<small class="hint">番剧条目与字幕组资源；搜索时在结果上方列出匹配的番剧，点开可订阅字幕组</small><small class="hint">使用「下载设置 → Mikan 站点」中选中的站点</small></div>${raw(
     SOURCES.map(
       ([key, name, url, desc]) =>
-        html`<div class="source-config">${raw(check(name, 'src-' + key + '-enabled', sources[key]?.enabled))}<small class="hint">${desc}</small><input name="src-${key}-baseUrl" type="url" aria-label="${name} 源站或镜像地址" placeholder="${url}" value="${sources[key]?.baseUrl === url ? '' : sources[key]?.baseUrl || ''}"></div>`
+        html`<div class="source-config">${raw(switchField(name, 'src-' + key + '-enabled', sources[key]?.enabled))}<small class="hint">${desc}</small><input name="src-${key}-baseUrl" type="url" aria-label="${name} 源站或镜像地址" placeholder="${url}" value="${sources[key]?.baseUrl === url ? '' : sources[key]?.baseUrl || ''}"></div>`
     ).join('')
   )}</div><p class="hint">可填写镜像或反向代理地址，留空使用官方地址；请求经「网络代理地址」发出。本应用不内置绕过人机验证的功能，遇到验证时请改用镜像，或通过 Prowlarr / Jackett 接入。</p></div><div class="settings-group"><h4>Torznab 聚合索引器（Prowlarr / Jackett）</h4>${raw(
     endpoints.length
@@ -645,7 +645,7 @@ function sourcesSection(s) {
 }
 function librarySection(s) {
   const l = s.library || {};
-  return html`<section class="settings-section" id="library" data-section="library"><div class="section-header"><h2>媒体库</h2><p class="section-desc">整理本地下载目录中的视频，按作品获取海报、简介与分集标题</p><button type="button" id="library-scan" class="header-action">立即扫描</button></div><div class="settings-group"><h4>扫描与资料获取</h4><div class="form-grid">${raw(check('启用媒体库', 'libraryEnabled', l.enabled ?? true))}${raw(check('从 Bangumi 获取海报与简介', 'libraryFetchMetadata', l.fetchMetadata ?? true))}${raw(
+  return html`<section class="settings-section" id="library" data-section="library"><div class="section-header"><h2>媒体库</h2><p class="section-desc">整理本地下载目录中的视频，按作品获取海报、简介与分集标题</p><button type="button" id="library-scan" class="header-action">立即扫描</button></div><div class="settings-group"><h4>扫描与资料获取</h4><div class="form-grid">${raw(switchField('启用媒体库', 'libraryEnabled', l.enabled ?? true))}${raw(switchField('从 Bangumi 获取海报与简介', 'libraryFetchMetadata', l.fetchMetadata ?? true))}${raw(
     field(
       '定时扫描间隔（分钟）',
       'libraryScanIntervalMinutes',
@@ -661,13 +661,13 @@ function librarySection(s) {
       'url',
       'required placeholder="https://api.bgm.tv"'
     )
-  )}</div><p class="hint">扫描下方「媒体目录」中列出的本机目录（默认是本地下载目录及其中的 tvshows、movies），本地任务下载完成后自动入库；远程节点下载的文件可以挂载到本机后作为媒体目录添加。从「发现番剧」订阅的作品通过 Mikan 页面精确关联 Bangumi 条目；其他视频按文件夹或文件名搜索匹配，Bangumi 找不到时，若已填写 TMDB API Key 会再查 TMDB。这些请求直接连接，不经过「网络代理地址」。</p><p id="library-status" class="hint" role="status" aria-live="polite">正在读取媒体库状态…</p></div><div class="settings-group"><h4>媒体目录</h4><div id="library-folders" class="folder-list">${raw((l.folders || []).map(folderRow).join(''))}</div><button type="button" id="add-folder" class="compact">＋ 添加目录</button><p class="hint">每个目录选择一个类别：番剧优先匹配 Bangumi，剧集和电影在填写 TMDB API Key 后优先匹配 TMDB。相对路径（以及留空）位于「本地下载目录」之内，例如默认的 tvshows、movies 在 Docker 中就是 /downloads/tvshows、/downloads/movies；也可以填写绝对路径添加其他位置的视频。位于另一个目录之内的目录按自己的类别整理。</p>${raw(check('常规匹配找不到时，自动用 AI 刮削（每部作品一次，需要配置 AI 接口）', 'libraryAiScrape', l.aiScrape ?? true))}${raw(
-    check(
+  )}</div><p class="hint">扫描下方「媒体目录」中列出的本机目录（默认是本地下载目录及其中的 tvshows、movies），本地任务下载完成后自动入库；远程节点下载的文件可以挂载到本机后作为媒体目录添加。从「发现番剧」订阅的作品通过 Mikan 页面精确关联 Bangumi 条目；其他视频按文件夹或文件名搜索匹配，Bangumi 找不到时，若已填写 TMDB API Key 会再查 TMDB。这些请求直接连接，不经过「网络代理地址」。</p><p id="library-status" class="hint" role="status" aria-live="polite">正在读取媒体库状态…</p></div><div class="settings-group"><h4>媒体目录</h4><div id="library-folders" class="folder-list">${raw((l.folders || []).map(folderRow).join(''))}</div><button type="button" id="add-folder" class="compact">＋ 添加目录</button><p class="hint">每个目录选择一个类别：番剧优先匹配 Bangumi，剧集和电影在填写 TMDB API Key 后优先匹配 TMDB。相对路径（以及留空）位于「本地下载目录」之内，例如默认的 tvshows、movies 在 Docker 中就是 /downloads/tvshows、/downloads/movies；也可以填写绝对路径添加其他位置的视频。位于另一个目录之内的目录按自己的类别整理。</p>${raw(switchField('常规匹配找不到时，自动用 AI 刮削（每部作品一次，需要配置 AI 接口）', 'libraryAiScrape', l.aiScrape ?? true))}${raw(
+    switchField(
       '把刮削到的资料写入媒体目录（NFO 与海报，Jellyfin / Emby / Kodi 可直接读取）',
       'libraryWriteNfo',
       l.writeNfo ?? true
     )
-  )}</div><div class="settings-group"><h4>在线弹幕</h4><div class="form-grid"><div class="full">${raw(check('播放时自动从弹弹play PC 获取弹幕', 'libraryAutoDanmaku', l.autoDanmaku ?? false))}</div>${raw(
+  )}</div><div class="settings-group"><h4>在线弹幕</h4><div class="form-grid"><div class="full">${raw(switchField('播放时自动从弹弹play PC 获取弹幕', 'libraryAutoDanmaku', l.autoDanmaku ?? false))}</div>${raw(
     field(
       '弹弹play PC 服务地址',
       'libraryDanmakuServer',
@@ -675,7 +675,7 @@ function librarySection(s) {
       'url',
       'placeholder="http://192.168.1.10:80"'
     )
-  )}${raw(field('远程访问密钥（可选）', 'libraryDanmakuToken', l.danmakuToken || '', 'password', 'autocomplete="off"'))}</div><p class="hint">在弹弹play PC 开启「媒体库远程访问」，并让两边媒体库收录同一视频。填写 Aelora 服务器能访问的地址。有本地弹幕文件时，播放器会优先使用本地弹幕。</p></div><div class="settings-group"><h4>转码（ffmpeg，可选）</h4><div class="form-grid">${raw(check('浏览器放不了时，用 ffmpeg 转封装或转码', 'libraryTranscoding', l.transcoding ?? true))}${raw(
+  )}${raw(field('远程访问密钥（可选）', 'libraryDanmakuToken', l.danmakuToken || '', 'password', 'autocomplete="off"'))}</div><p class="hint">在弹弹play PC 开启「媒体库远程访问」，并让两边媒体库收录同一视频。填写 Aelora 服务器能访问的地址。有本地弹幕文件时，播放器会优先使用本地弹幕。</p></div><div class="settings-group"><h4>转码（ffmpeg，可选）</h4><div class="form-grid">${raw(switchField('浏览器放不了时，用 ffmpeg 转封装或转码', 'libraryTranscoding', l.transcoding ?? true))}${raw(
     field(
       'ffmpeg 位置',
       'libraryFfmpegPath',
@@ -788,7 +788,7 @@ function editTorznab(source = {}) {
         'text',
         'placeholder="5070" pattern="[0-9, ]*"'
       )
-    )}${raw(check('启用此索引器', 'enabled', source.enabled ?? true))}<p class="hint">Prowlarr：打开索引器复制 Torznab 地址（形如 http://主机:9696/1/api），API Key 位于「设置 → 通用」。Jackett：复制索引器的「Torznab Feed」地址，或使用 all 聚合地址。5070 为动漫分类。</p><div class="ai-editor-actions"><button type="button" id="test-torznab">测试连接</button><button type="submit" class="primary">保存索引器</button></div><div id="torznab-test-result" class="callout" role="status" aria-live="polite" hidden></div></form>`
+    )}${raw(switchField('启用此索引器', 'enabled', source.enabled ?? true))}<p class="hint">Prowlarr：打开索引器复制 Torznab 地址（形如 http://主机:9696/1/api），API Key 位于「设置 → 通用」。Jackett：复制索引器的「Torznab Feed」地址，或使用 all 聚合地址。5070 为动漫分类。</p><div class="ai-editor-actions"><button type="button" id="test-torznab">测试连接</button><button type="submit" class="primary">保存索引器</button></div><div id="torznab-test-result" class="callout" role="status" aria-live="polite" hidden></div></form>`
   );
   const form = $('#torznab-form');
   const result = $('#torznab-test-result');
@@ -854,7 +854,7 @@ function editAi(source = {}) {
       protocols
         .map(([v, t]) => html`<option value="${v}" ${raw(source.protocol === v ? 'selected' : '')}>${t}</option>`)
         .join('')
-    )}</select></label>${raw(field('API 基础地址', 'baseUrl', source.baseUrl || 'https://api.openai.com', 'url', 'required'))}${raw(field('模型名称', 'modelName', source.modelName || '', 'text', 'required placeholder="填写服务商提供的模型 ID"'))}${raw(field('API Key', 'apiKey', source.apiKey || '', 'password', 'required autocomplete="off"'))}${raw(check('模型支持识图（图片输入），AI 刮削时可以查看候选海报', 'vision', source.vision))}<p class="hint">填写基础地址，不含 chat/completions 等末尾路径。兼容地址可包含 /v1。</p><div class="ai-editor-actions"><button type="button" id="test-ai">测试连接</button><button type="submit" class="primary">保存 AI 配置</button></div><div id="ai-test-result" class="callout" role="status" aria-live="polite" hidden></div></form>`
+    )}</select></label>${raw(field('API 基础地址', 'baseUrl', source.baseUrl || 'https://api.openai.com', 'url', 'required'))}${raw(field('模型名称', 'modelName', source.modelName || '', 'text', 'required placeholder="填写服务商提供的模型 ID"'))}${raw(field('API Key', 'apiKey', source.apiKey || '', 'password', 'required autocomplete="off"'))}${raw(switchField('模型支持识图（图片输入），AI 刮削时可以查看候选海报', 'vision', source.vision))}<p class="hint">填写基础地址，不含 chat/completions 等末尾路径。兼容地址可包含 /v1。</p><div class="ai-editor-actions"><button type="button" id="test-ai">测试连接</button><button type="submit" class="primary">保存 AI 配置</button></div><div id="ai-test-result" class="callout" role="status" aria-live="polite" hidden></div></form>`
   );
   const form = $('#ai-form');
   const result = $('#ai-test-result');

@@ -67,6 +67,8 @@ with tempfile.TemporaryDirectory(prefix='aria-desktop-test-') as data, socket.so
             assert state['desktop']['url'] == base + '/'
             for endpoint, method, body in [
                 ('/desktop/autostart', 'PUT', {'enabled': True}),
+                ('/desktop/lan', 'GET', None),
+                ('/desktop/lan', 'PUT', {'enabled': True}),
                 ('/desktop/shortcut', 'POST', None),
                 ('/desktop/open-folder', 'POST', {'target': 'downloads'}),
                 ('/desktop/quit', 'POST', None),

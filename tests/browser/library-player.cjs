@@ -115,7 +115,7 @@ module.exports=async(page,info,browser)=>{
     await page.locator('#player').evaluate((video,time)=>{video.currentTime=time;},time);
     await page.waitForFunction(time=>{const video=document.querySelector('#player');return !video.seeking&&Math.abs(video.currentTime-time)<0.1;},time);
   }
-  await page.locator('#player-danmaku[aria-pressed=true]').waitFor();
+  await page.locator('#player-danmaku[aria-checked=true]').waitFor();
   assert.equal(await toggle.isEnabled(),true);
   assert.equal(onlineRequests,0,'A local sidecar has priority over the online source');
   await seek(0.55);
@@ -153,7 +153,7 @@ module.exports=async(page,info,browser)=>{
   await frame.evaluate(el=>{delete el.requestFullscreen;delete el.webkitRequestFullscreen;});
   await page.setViewportSize({width:1440,height:1000});
   await toggle.click();
-  assert.equal(await toggle.getAttribute('aria-pressed'),'false');
+  assert.equal(await toggle.getAttribute('aria-checked'),'false');
   assert.equal(await comments.count(),0);
   await toggle.click();
   await fixed.waitFor({state:'attached'});
