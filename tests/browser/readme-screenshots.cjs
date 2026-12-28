@@ -66,6 +66,34 @@ async function ready(page) {
     await page.mouse.move(0, 0);
 }
 
+async function openPlayer(page, demo) {
+    // Keep the video at its pre-play poster. The still belongs to the actual episode in the list.
+    await page.evaluate(still => {
+        const observer = new MutationObserver(() => {
+            const video = document.querySelector('#player');
+            if (video?.getAttribute('src') !== '/preview/episode') return;
+            observer.disconnect();
+            video.preload = 'none';
+            video.removeAttribute('src');
+            video.poster = still;
+            video.load();
+        });
+        observer.observe(document.querySelector('#content'), {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['src']
+        });
+    }, demo.still);
+    await go(page, 'play/' + demo.episode, '#player[poster]');
+    await page.locator('#player').evaluate(async video => {
+        const poster = new Image();
+        poster.src = video.poster;
+        await poster.decode();
+        if (video.error || document.querySelector('#player-notice .error')) throw Error('Player failed to load');
+    });
+}
+
 async function phoneComposite(browser, shots, file) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
     const frames = shots
@@ -127,26 +155,7 @@ async function phoneComposite(browser, shots, file) {
         const dark = await open(browser, info, demo, desktop, 'dark');
         await go(dark, 'library', '.library-card');
         await shot(dark, 'library');
-        // Keep the video at its pre-play poster. The still belongs to the actual episode in the list.
-        await dark.evaluate(still => {
-            const observer = new MutationObserver(() => {
-                const video = document.querySelector('#player');
-                if (!video) return;
-                observer.disconnect();
-                video.preload = 'none';
-                video.removeAttribute('src');
-                video.poster = still;
-                video.load();
-            });
-            observer.observe(document.querySelector('#content'), { childList: true });
-        }, demo.still);
-        await go(dark, 'play/' + demo.episode, '#player[poster]');
-        await dark.locator('#player').evaluate(async video => {
-            const poster = new Image();
-            poster.src = video.poster;
-            await poster.decode();
-            if (video.error || document.querySelector('#player-notice .error')) throw Error('Player failed to load');
-        });
+        await openPlayer(dark, demo);
         await shot(dark, 'player');
 
         const phoneLight = await open(browser, info, demo, mobile, 'light');
@@ -164,6 +173,11 @@ async function phoneComposite(browser, shots, file) {
             scrollBy(0, -82);
         });
         await shot(phoneDark, 'm2');
+        await openPlayer(phoneDark, demo);
+        await phoneDark.setViewportSize({ width: 844, height: 390 });
+        await phoneDark.locator('.player-fullscreen-fallback #player-picker').tap();
+        await phoneDark.locator('#player-drawer .player-episodes a.active').waitFor();
+        await shot(phoneDark, 'player-landscape');
         await phoneComposite(
             browser,
             ['m1', 'm2', 'm3'].map(n => path.join(tmp, n + '.png')),
@@ -177,6 +191,7 @@ async function phoneComposite(browser, shots, file) {
             'library',
             'library-detail',
             'player',
+            'player-landscape',
             'mobile'
         ]) {
             fs.copyFileSync(path.join(tmp, name + '.png'), path.join(out, name + '.png'));

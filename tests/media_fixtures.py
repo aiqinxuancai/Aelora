@@ -32,7 +32,7 @@ def tools():
 
 
 def make(ffmpeg, folder, seconds=12):
-    """Three 12 s episodes with a keyframe every 2 s: H.264/AAC with embedded ASS and a font, HEVC 10-bit/FLAC, VP9/FLAC."""
+    """Three 12 s episodes with a keyframe every 2 s: H.264/AAC with embedded ASS and a font, HEVC 10-bit/FLAC, VP9 with two FLAC tracks."""
     folder = Path(folder)
     work = folder / '.fixtures'
     work.mkdir(parents=True, exist_ok=True)
@@ -46,7 +46,9 @@ def make(ffmpeg, folder, seconds=12):
                                 '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-c:s', 'ass', '-metadata:s:s:0', 'language=chi', '-metadata:s:s:0', 'title=简体中文']),
         'hevc': ('作品乙', video + ['-map', '0:v', '-map', '1:a', '-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params', 'keyint=48:min-keyint=48:scenecut=0:log-level=error',
                                 '-pix_fmt', 'yuv420p10le', '-c:a', 'flac']),
-        'vp9': ('作品丙', video + ['-map', '0:v', '-map', '1:a', '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-b:v', '1M'] + gop + ['-c:a', 'flac']),
+        'vp9': ('作品丙', video + ['-f', 'lavfi', '-i', f'sine=frequency=880:duration={seconds}', '-map', '0:v', '-map', '1:a', '-map', '2:a',
+                               '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-b:v', '1M'] + gop +
+                              ['-c:a', 'flac', '-metadata:s:a:0', 'language=jpn', '-metadata:s:a:1', 'language=chi', '-disposition:a:0', 'default', '-disposition:a:1', '0']),
     }
     made = {}
     for key, (name, arguments) in outputs.items():

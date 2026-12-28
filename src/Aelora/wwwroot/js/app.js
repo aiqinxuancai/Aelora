@@ -48,6 +48,8 @@ async function render() {
   try {
     param = decodeURIComponent(param);
   } catch {}
+  // The fullscreen element and media element must stay connected across episode changes.
+  if (page === 'play' && state.playEpisode) return state.playEpisode(param);
   state.leave?.();
   state.leave = null;
   state.page = Object.hasOwn(names, page) ? page : 'downloads';

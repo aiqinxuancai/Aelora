@@ -37,6 +37,27 @@ module.exports=async(page,info)=>{
   await page.evaluate(()=>{const v=document.querySelector('#player');v.currentTime=8.5;v.play();});
   await page.waitForFunction(()=>{const v=document.querySelector('#player');return v.currentTime>8.6&&v.readyState>=3;},null,{timeout:30000});
 
+  // Switch the audio stream while paused, using exactly the controls available in fullscreen.
+  const pausedAt=await page.locator('#player').evaluate(v=>{v.pause();return v.currentTime;});
+  await page.locator('#player-fullscreen').click();
+  await page.waitForFunction(()=>document.fullscreenElement===document.querySelector('.player-frame'));
+  await page.locator('#player-settings').click();
+  const audio=page.locator('#player-drawer #player-audio');
+  assert.equal(await audio.locator('option').count(),2);
+  const switched=page.waitForRequest(r=>r.url().endsWith('/hls')&&r.method()==='POST');
+  await audio.selectOption({index:1});
+  const options=(await switched).postDataJSON();
+  assert.equal(options.audio,2);
+  assert(Math.abs(options.start-pausedAt)<0.2);
+  await page.waitForFunction(at=>{
+    const v=document.querySelector('#player');
+    return v.readyState>=2 && !v.seeking && Math.abs(v.currentTime-at)<0.3;
+  },pausedAt,{timeout:30000});
+  assert(await page.locator('#player').evaluate(v=>v.paused&&document.fullscreenElement===v.parentElement));
+  await page.locator('.player-drawer-head button').click();
+  await page.locator('#player-resume').click();
+  await page.waitForFunction(at=>document.querySelector('#player').currentTime>at+0.1,pausedAt);
+
   // Leaving ends the server session.
   const ended=page.waitForRequest(r=>/\/api\/library\/hls\/[0-9a-f]+$/.test(r.url())&&r.method()==='DELETE');
   await page.goto(info.base+'/#play/'+h264);

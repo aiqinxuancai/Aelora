@@ -144,13 +144,13 @@ module.exports=async(page,info,browser)=>{
   const fullscreen=page.locator('#player-fullscreen');
   const frame=page.locator('.player-frame');
   await page.setViewportSize({width:390,height:844});
-  await frame.evaluate(el=>{el.requestFullscreen=undefined;});
+  await frame.evaluate(el=>{el.requestFullscreen=el.webkitRequestFullscreen=undefined;});
   await fullscreen.click();
   assert.equal(await frame.evaluate(el=>el.classList.contains('player-fullscreen-fallback')),true);
   await fixed.waitFor({state:'attached'});
   await fullscreen.click();
   assert.equal(await frame.evaluate(el=>el.classList.contains('player-fullscreen-fallback')),false);
-  await frame.evaluate(el=>{delete el.requestFullscreen;});
+  await frame.evaluate(el=>{delete el.requestFullscreen;delete el.webkitRequestFullscreen;});
   await page.setViewportSize({width:1440,height:1000});
   await toggle.click();
   assert.equal(await toggle.getAttribute('aria-pressed'),'false');
@@ -221,6 +221,8 @@ module.exports=async(page,info,browser)=>{
   await page.locator('.episode-row',{hasText:'第二集'}).locator('[data-watched]').click();
   await page.locator('.episode-row.watched',{hasText:'第二集'}).waitFor();
   await page.screenshot({path:path.join(root,'artifacts/screenshots/library-detail.png'),fullPage:true});
+
+  await require('./player-screen.cjs')(browser,page.url());
 
   // A file the browser cannot decode explains why and points to external players; unknown IDs explain too.
   const broken=(await api('/library')).series.find(s=>s.folderTitle==='Broken Show');

@@ -29,7 +29,15 @@ export function raw(value) {
   return { [RAW]: '' + value };
 }
 
-export const state = { config: null, page: '', tasks: [], selected: new Set(), filter: 'all', search: '' };
+export const state = {
+  config: null,
+  page: '',
+  tasks: [],
+  selected: new Set(),
+  filter: 'all',
+  search: '',
+  playEpisode: null
+};
 export const bytes = value => {
   if (value === null || value === undefined || value === '') return '—';
   let n = Number(value);

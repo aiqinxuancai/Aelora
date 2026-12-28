@@ -37,7 +37,8 @@
 
 - 下载好的番剧、剧集和电影自动整理成海报墙，「继续观看」「接下来」一目了然
 - 自动获取 Bangumi / TMDB 的海报、简介和分集标题，可写出 NFO 供 Jellyfin / Emby / Kodi 使用
-- 浏览器直接播放：记住进度、自动下一集，支持外挂字幕和弹幕
+- 浏览器播放支持记忆进度、自动下一集、外挂字幕和弹幕
+- 手机横屏时自动铺满网页，可在[全屏内选集和调整字幕、弹幕](docs/MEDIA-LIBRARY.md#横屏与全屏)，切集继续全屏
 - 配合 ffmpeg，HEVC、MKV 也能在浏览器里播放，可切换音轨、显示内封字幕、烧录 ASS 特效字幕，支持显卡加速
 - 也可一键用 PotPlayer、IINA、Infuse、VLC 等本机播放器打开
 
@@ -89,6 +90,12 @@
   </tr>
   <tr>
     <td colspan="2" align="center"><b>手机界面</b><br><sub>下载、追番、看片，随时随地</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/images/player-landscape.png" alt="手机横屏选集，画面与剧集列表并排显示"></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><b>横屏选集</b><br><sub>保留完整画面，切集后继续全屏播放</sub></td>
   </tr>
 </table>
 

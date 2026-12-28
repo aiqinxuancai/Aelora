@@ -1,5 +1,17 @@
 # 实际测试记录
 
+## 2026-12-28 媒体库横屏播放
+
+| 环境 | 实际检查 |
+| --- | --- |
+| Chromium 与 WebKit 触屏视口 | 从 390 × 844 转到 844 × 390，再测 667 × 375。视频框覆盖整个网页，退出后完整显示，旋回竖屏恢复普通模式。分别用 VP8 WebM 和 H.264 MP4 播放本地测试视频，检查字幕、弹幕、控制栏隐藏与唤醒、选集和 8 秒倒计时连播 |
+| Chromium 系统全屏 | 选集、自动播放下一集后，`document.fullscreenElement` 仍为同一播放器，视频节点保持连接。模拟请求被拒、视频专用全屏接口、剧集加载失败后重试，检查离开播放页时恢复导航 |
+| FFmpeg 与 HLS | 用含两条 FLAC 音轨的 VP9 文件验证全屏暂停时切换音轨。核对 HLS 请求选中了第二条音轨，恢复位置误差小于 0.3 秒，保持暂停并可继续播放 |
+| 构建和回归 | Release 构建通过，首次编译测试项目报告 4 条 Windows 平台兼容性警告。139 项 .NET 测试、`python tests/integration.py` 和 `node tests/browser/smoke.cjs` 均通过 |
+| 播放器演示 | 桌面截图随原有 8 张截图生成。新增横屏图后，批量运行遇到 Bangumi 分集接口超时。用这次成功请求的 28 集分集资料和第 6 集官方剧照单独截取[横屏选集](../images/player-landscape.png)，检查剧集列表和画面互不遮挡 |
+
+`tests/browser/player-screen.cjs` 随浏览器回归运行。双音轨测试在 `tests/browser/library-transcode.cjs` 中，需要 ffmpeg 和 ffprobe。WebKit 使用 Playwright 模拟视口，iPhone 系统播放器的调用通过接口模拟验证。未在实体 iPhone 上测试浏览器地址栏、刘海安全区和系统播放器界面。
+
 ## 2026-12-28 橙色主题、移动端下载列表与 README 截图
 
 | 检查 | 结果 |

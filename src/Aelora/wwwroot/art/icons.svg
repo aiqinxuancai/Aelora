@@ -33,6 +33,12 @@
   </symbol>
   <symbol id="play" viewBox="0 0 24 24"><path d="M6 5q0-2 2-1l12 7q1.5 1 0 2L8 20q-2 1-2-1Z" fill="currentColor" stroke-width="1.25"/></symbol>
   <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3.5"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+  <symbol id="collapse" viewBox="0 0 24 24"><path d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5"/></symbol>
+  <symbol id="episodes" viewBox="0 0 24 24"><path d="M10 6h11M10 12h11M10 18h11M3 6h1.5M3 12h1.5M3 18h1.5"/></symbol>
+  <symbol id="next" viewBox="0 0 24 24"><path d="M5 5q0-1.6 1.6-.7l10 6.7a1.2 1.2 0 0 1 0 2l-10 6.7Q5 20.6 5 19Z" fill="currentColor" stroke-width="1"/><path d="M19 5v14" stroke-width="2.8"/></symbol>
+  <symbol id="sound" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zm13 0q3 3 0 6m3-9q6 6 0 12"/></symbol>
+  <symbol id="muted" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zm13 0 6 6m0-6-6 6"/></symbol>
   <symbol id="trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3m-10 0 1 13q.2 2 2 2h8q1.8 0 2-2l1-13M10 10v7m4-7v7"/></symbol>
   <symbol id="refresh" viewBox="0 0 24 24"><path d="M3 11a9 9 0 0 1 16-4l2 2m0-6v6h-6m6 4a9 9 0 0 1-16 4l-2-2m0 6v-6h6"/></symbol>
   <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></symbol>

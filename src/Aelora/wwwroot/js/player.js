@@ -12,6 +12,7 @@ import {
   codecName,
   channels
 } from './stream.js';
+import { playerFrame, bindPlayerScreen } from './player-screen.js';
 import { danmakuControls, bindDanmaku } from './player-danmaku.js';
 import { readPreference, writePreference } from './preferences.js';
 
@@ -28,28 +29,53 @@ const ENCODERS = {
   h264_amf: 'AMD AMF'
 };
 
-export async function play(id) {
-  let d, media;
-  let abandoned = false;
-  state.leave = () => {
-    abandoned = true;
-  };
-  try {
-    // Media details need ffprobe (cached after the first time); without ffmpeg the answer comes back at once.
-    [d, media] = await Promise.all([
-      api('/library/episodes/' + encodeURIComponent(id)),
-      api('/library/episodes/' + encodeURIComponent(id) + '/media').catch(error => ({
-        available: false,
-        reason: error.message
-      }))
-    ]);
-  } catch (error) {
-    if (abandoned) return;
-    $('#content').innerHTML =
-      html`<a class="back-link" href="#library">← 媒体库</a><div class="callout error">${error.message}<br>如果刚下载完成，媒体库可能还在扫描，请稍后刷新页面。</div>`;
-    return;
+// The route owns the frame and video. Only the episode-specific bindings are replaced on #play/id changes.
+export function play(id) {
+  $('#content').innerHTML = html`<a class="back-link" href="#library">← 媒体库</a>
+    <div class="player-layout">
+      <div class="player-main">
+        ${raw(playerFrame)}
+        <div class="player-bar" hidden></div>
+        <div id="player-notice" role="status"></div>
+        <p class="hint player-keys">快捷键：空格 播放 / 暂停 · ← / → 后退 / 前进 10 秒 · F 全屏 · M 静音 · N 下一集</p>
+      </div>
+      <aside class="panel player-list" hidden></aside>
+    </div>`;
+  const video = $('#player');
+  const screen = bindPlayerScreen(video);
+  let generation = 0;
+  let releaseEpisode;
+  async function open(episodeId) {
+    const request = ++generation;
+    releaseEpisode?.();
+    releaseEpisode = null;
+    screen.loading();
+    try {
+      const endpoint = '/library/episodes/' + encodeURIComponent(episodeId);
+      const [d, media] = await Promise.all([
+        api(endpoint),
+        api(endpoint + '/media').catch(() => null) // Direct playback still works without ffprobe.
+      ]);
+      if (request !== generation) return;
+      releaseEpisode = bindEpisode(video, screen, d, media);
+    } catch (error) {
+      if (request !== generation) return;
+      screen.failed(error.message, () => open(episodeId));
+    }
   }
-  if (abandoned) return;
+  state.playEpisode = open;
+  state.leave = () => {
+    generation++;
+    state.playEpisode = null;
+    releaseEpisode?.();
+    screen.destroy();
+  };
+  return open(id);
+}
+
+function bindEpisode(video, screen, d, media) {
+  const events = new AbortController();
+  const on = (target, type, fn) => target.addEventListener(type, fn, { signal: events.signal });
   const info = media?.available ? media.info : null;
   const e = d.episode,
     s = d.series;
@@ -91,50 +117,67 @@ export async function play(id) {
   const heights = info?.video
     ? [1080, 720, 480].filter(h => h < info.video.height && (!media.maxHeight || h <= media.maxHeight))
     : [];
-  $('#content').innerHTML =
-    html`<a class="back-link" href="#library/${s.id}">← ${s.title}</a><div class="player-layout"><div class="player-main"><div class="player-frame"><video id="player" controls controlslist="nofullscreen" playsinline preload="metadata">${raw(
-      tracks
-        .map(
-          t =>
-            html`<track kind="subtitles" src="${t.url}" srclang="${t.language}" label="${t.label + ' · ' + t.format}">`
-        )
-        .join('')
-    )}</video><div id="player-danmaku-layer" class="player-danmaku-layer" aria-hidden="true"></div><button type="button" id="player-fullscreen" aria-pressed="false">全屏</button><div id="player-next" class="player-next" hidden></div></div><div class="player-bar"><div class="player-title"><div class="eyebrow">${movie ? '电影' : s.title + (s.season > 1 ? ' · 第 ' + s.season + ' 季' : '')}</div><h1>${movie ? s.title : episodeTitle(e)}</h1><p>${e.name}</p><p id="player-media"></p></div><div class="toolbar player-actions">${raw(nav(previous, movie ? '‹ 上一个' : '‹ 上一集'))}${raw(nav(next, movie ? '下一个 ›' : '下一集 ›'))}${raw(danmakuControls)}${raw(
-      tracks.length || burns.length
-        ? html`<select id="player-subtitle" aria-label="字幕"><option value="-1">关闭字幕</option>${raw(
-            tracks
-              .map(
-                (t, i) =>
-                  html`<option value="t${i}"${raw(i === chosen ? ' selected' : '')}>${t.label + ' · ' + t.format}</option>`
-              )
-              .join('')
-          )}${raw(
-            burns.length
-              ? html`<optgroup label="烧录到画面（需要转码）">${raw(burns.map(b => html`<option value="b:${b.value}">${b.label}</option>`).join(''))}</optgroup>`
-              : ''
-          )}</select>`
-        : ''
-    )}${raw(
-      info && info.audio.length > 1
-        ? html`<select id="player-audio" aria-label="音轨">${raw(
-            info.audio
-              .map(
-                a =>
-                  html`<option value="${a.index}"${raw(a === defaultAudio(info) ? ' selected' : '')}>${a.label + ' · ' + codecName(a.codec) + ' ' + channels(a.channels)}</option>`
-              )
-              .join('')
-          )}</select>`
-        : ''
-    )}${raw(
-      info
-        ? html`<select id="player-mode" aria-label="播放方式"><option value="auto">自动选择播放方式</option><option value="direct">直接播放原文件</option>${raw(videoSupported(info.video) ? '<option value="copy">转封装（画面不转码）</option>' : '')}<option value="transcode">转码 · ${raw(media.maxHeight && info.video && info.video.height > media.maxHeight ? media.maxHeight + 'p' : '原始分辨率')}</option>${raw(
-            heights
-              .filter(h => h < (media.maxHeight || 9999))
-              .map(h => html`<option value="transcode-${h}">转码 · ${h}p</option>`)
-              .join('')
-          )}</select>`
-        : ''
-    )}<button type="button" id="player-watched" aria-pressed="${e.watched}">${raw(e.watched ? '✓ 已看' : '标为已看')}</button>${raw(externalMenu(e.id, e.name))}</div></div><div id="player-notice"></div><p class="hint player-keys">快捷键：空格 播放 / 暂停 · ← / → 后退 / 前进 10 秒 · F 全屏 · M 静音 · N 下一集</p></div><aside class="panel player-list"><div class="panel-head"><h2>${raw(movie ? '视频文件' : '剧集')}</h2><span class="muted">${d.episodes.length} 个视频</span></div><div class="player-episodes">${raw(
+  const title = movie ? s.title : episodeTitle(e);
+  const back = $('.back-link');
+  back.href = '#library/' + s.id;
+  back.textContent = '← ' + s.title;
+  video.innerHTML = tracks
+    .map(
+      t => html`<track kind="subtitles" src="${t.url}" srclang="${t.language}" label="${t.label + ' · ' + t.format}">`
+    )
+    .join('');
+  $('.player-bar').innerHTML = html`
+    <div class="player-title">
+      <div class="eyebrow">${movie ? '电影' : s.title + (s.season > 1 ? ' · 第 ' + s.season + ' 季' : '')}</div>
+      <h1>${title}</h1><p>${e.name}</p><p id="player-media"></p>
+    </div>
+    <div class="toolbar player-actions">
+      ${raw(nav(previous, movie ? '‹ 上一个' : '‹ 上一集'))}
+      ${raw(nav(next, movie ? '下一个 ›' : '下一集 ›'))}
+      <div id="player-options">
+        ${raw(danmakuControls)}
+        ${raw(
+          tracks.length || burns.length
+            ? html`<label class="track-choice"><span>字幕</span><select id="player-subtitle" aria-label="字幕"><option value="-1">关闭字幕</option>${raw(
+                tracks
+                  .map(
+                    (t, i) =>
+                      html`<option value="t${i}"${raw(i === chosen ? ' selected' : '')}>${t.label + ' · ' + t.format}</option>`
+                  )
+                  .join('')
+              )}${raw(
+                burns.length
+                  ? html`<optgroup label="烧录到画面（需要转码）">${raw(burns.map(b => html`<option value="b:${b.value}">${b.label}</option>`).join(''))}</optgroup>`
+                  : ''
+              )}</select></label>`
+            : ''
+        )}${raw(
+          info && info.audio.length > 1
+            ? html`<label class="track-choice"><span>音轨</span><select id="player-audio" aria-label="音轨">${raw(
+                info.audio
+                  .map(
+                    a =>
+                      html`<option value="${a.index}"${raw(a === defaultAudio(info) ? ' selected' : '')}>${a.label + ' · ' + codecName(a.codec) + ' ' + channels(a.channels)}</option>`
+                  )
+                  .join('')
+              )}</select></label>`
+            : ''
+        )}${raw(
+          info
+            ? html`<label class="track-choice"><span>播放方式</span><select id="player-mode" aria-label="播放方式"><option value="auto">自动选择播放方式</option><option value="direct">直接播放原文件</option>${raw(videoSupported(info.video) ? '<option value="copy">转封装（画面不转码）</option>' : '')}<option value="transcode">转码 · ${raw(media.maxHeight && info.video && info.video.height > media.maxHeight ? media.maxHeight + 'p' : '原始分辨率')}</option>${raw(
+                heights
+                  .filter(h => h < (media.maxHeight || 9999))
+                  .map(h => html`<option value="transcode-${h}">转码 · ${h}p</option>`)
+                  .join('')
+              )}</select></label>`
+            : ''
+        )}
+      </div>
+      <button type="button" id="player-watched" aria-pressed="${e.watched}">${e.watched ? '✓ 已看' : '标为已看'}</button>
+      ${raw(externalMenu(e.id, e.name))}
+    </div>`;
+  $('.player-list').innerHTML =
+    html`<div class="panel-head"><h2>${raw(movie ? '视频文件' : '剧集')}</h2><span class="muted">${d.episodes.length} 个视频</span></div><div class="player-episodes">${raw(
       d.episodes
         .map(
           x =>
@@ -149,41 +192,10 @@ export async function play(id) {
             )}</small></span></a>`
         )
         .join('')
-    )}</div></aside></div>`;
+    )}</div>`;
+  screen.ready({ title: movie ? s.title : s.title + ' · ' + title, next, movie, duration: e.duration });
   bindExternal($('#content'));
-  const list = $('.player-episodes'),
-    active = list.querySelector('.active');
-  if (active) list.scrollTop = active.offsetTop - list.clientHeight / 3;
-
-  const video = $('#player');
-  const frame = video.parentElement;
   const stopDanmaku = bindDanmaku(video, d.danmaku ?? [], d.onlineDanmaku);
-  const fullscreen = $('#player-fullscreen');
-  const updateFullscreen = () => {
-    const on = document.fullscreenElement === frame || frame.classList.contains('player-fullscreen-fallback');
-    fullscreen.setAttribute('aria-pressed', String(on));
-    fullscreen.textContent = on ? '退出全屏' : '全屏';
-  };
-  async function toggleFullscreen() {
-    if (document.fullscreenElement === frame) {
-      await document.exitFullscreen().catch(() => {});
-      return;
-    }
-    if (frame.classList.contains('player-fullscreen-fallback')) frame.classList.remove('player-fullscreen-fallback');
-    else {
-      try {
-        if (frame.requestFullscreen) {
-          await frame.requestFullscreen();
-          return;
-        }
-      } catch {}
-      if (!frame.isConnected) return;
-      frame.classList.add('player-fullscreen-fallback');
-    }
-    updateFullscreen();
-  }
-  fullscreen.onclick = toggleFullscreen;
-  document.addEventListener('fullscreenchange', updateFullscreen);
   let started = false,
     left = false,
     saved = 0,
@@ -226,7 +238,8 @@ export async function play(id) {
 
   // Source: the file itself, or an HLS session (remux / transcode). Switching keeps the position.
   const prefs = { mode: 'auto', audio: info ? (defaultAudio(info)?.index ?? null) : null, burn: null };
-  let controller = null,
+  let source = null,
+    shouldPlay = true,
     session = null,
     current = null,
     loads = 0,
@@ -253,18 +266,21 @@ export async function play(id) {
     $('#player-media').textContent = (info ? describe(info) + ' · ' : '') + how;
   };
   const teardown = () => {
-    controller?.destroy();
-    controller = null;
+    source?.abort();
+    source = null;
     endSession(session);
     session = null;
     video.pause();
     video.removeAttribute('src');
     video.load();
   };
-  async function load(at) {
+  async function load(at = video.readyState ? video.currentTime : pendingAt) {
+    if (started && video.readyState) shouldPlay = !video.paused;
     const plan = resolve(),
       token = ++loads;
     teardown();
+    source = new AbortController();
+    notice('');
     current = plan;
     pendingAt = at;
     showMode(plan);
@@ -288,10 +304,16 @@ export async function play(id) {
       }
       session = created.id;
       showMode(plan, created);
-      controller = await attachHls(video, created.playlist, at, message => {
-        if (token === loads) notice('播放失败：' + esc(message) + '。可以换一种播放方式，或用外部播放器打开。', true);
-      });
-      return true;
+      await attachHls(
+        video,
+        created.playlist,
+        at,
+        message => {
+          if (token === loads) notice('播放失败：' + esc(message) + '。可以换一种播放方式，或用外部播放器打开。', true);
+        },
+        source.signal
+      );
+      return token === loads;
     } catch (error) {
       if (token === loads) notice(esc(error.message), true);
       return false;
@@ -306,28 +328,34 @@ export async function play(id) {
       notice(message + '已自动改用转码播放。');
       load(at);
       if ($('#player-mode')) $('#player-mode').value = 'transcode';
-    } else notice(message + '请' + (info ? '换一种播放方式，或' : '') + '点上方「外部播放器」用本机播放器打开。', true);
+    } else
+      notice(
+        message + '请' + (info ? '换一种播放方式，或' : '') + '在播放页选择「外部播放器」用本机播放器打开。',
+        true
+      );
   };
 
-  video.addEventListener('playing', () => {
+  on(video, 'playing', () => {
+    clearInterval(countdown);
+    $('#player-next').hidden = true;
     started = true;
     if (current?.mode !== 'direct' && /正在准备/.test($('#player-notice').textContent)) notice('');
   });
-  video.addEventListener('timeupdate', () => {
+  on(video, 'timeupdate', () => {
     if (!started || video.paused || Math.abs(video.currentTime - saved) < 10) return;
     saved = video.currentTime;
     save();
     if (video.duration && video.currentTime >= video.duration * 0.9) markButton(true);
   });
-  video.addEventListener('pause', () => {
+  on(video, 'pause', () => {
     if (!video.ended) save();
   });
-  video.addEventListener('ended', () => {
+  on(video, 'ended', () => {
     save({ watched: true });
     markButton(true);
     if (next) autoNext();
   });
-  video.addEventListener('loadedmetadata', () => {
+  on(video, 'loadedmetadata', () => {
     if (left || !current) return;
     // HLS starts at the requested position by itself.
     if (current.mode === 'direct' && pendingAt > 0 && pendingAt < video.duration) video.currentTime = pendingAt;
@@ -335,9 +363,13 @@ export async function play(id) {
     // Chrome plays the sound of videos whose picture it cannot decode (often HEVC) without raising an error.
     if (current.mode === 'direct' && !video.videoWidth && !video.videoHeight)
       return failDirect('浏览器只能播放这个视频的声音，画面编码不受支持（常见于 HEVC / H.265）。');
-    video.play().catch(() => {});
+    // Replacing a source lets browsers re-enable their preferred subtitle. Keep only the selected track.
+    const selected = subtitle?.value;
+    showTrack(video, selected?.startsWith('t') ? Number(selected.slice(1)) : -1);
+    if (shouldPlay) video.play().catch(() => {});
+    else if (/正在准备/.test($('#player-notice').textContent)) notice('');
   });
-  video.addEventListener('error', () => {
+  on(video, 'error', () => {
     if (left || !video.error || !current) return;
     const code = video.error.code;
     if (current.mode === 'direct')
@@ -357,13 +389,13 @@ export async function play(id) {
       if (value.startsWith('b:')) {
         prefs.burn = value.slice(2);
         showTrack(video, -1);
-        load(video.currentTime);
+        load();
         return;
       }
       const i = value === '-1' ? -1 : Number(value.slice(1));
       if (prefs.burn) {
         prefs.burn = null;
-        load(video.currentTime);
+        load();
       }
       showTrack(video, i);
       writePreference(
@@ -379,19 +411,19 @@ export async function play(id) {
         prefs.mode = 'auto';
         $('#player-mode').value = 'auto';
       }
-      load(video.currentTime);
+      load();
     };
   const mode = $('#player-mode');
   if (mode)
     mode.onchange = () => {
       prefs.mode = mode.value;
       fellBack = true;
-      load(video.currentTime);
+      load();
     };
 
   const resumeAt = resumable(e) ? e.position : 0;
   load(resumeAt).then(ok => {
-    if (!ok || !resumeAt) return;
+    if (left || !ok || !resumeAt) return;
     notice(
       html`已从 ${clock(resumeAt)} 继续播放。<button type="button" class="text-button" id="player-restart">从头播放</button>`
     );
@@ -405,6 +437,8 @@ export async function play(id) {
   });
 
   function autoNext() {
+    clearInterval(countdown);
+    screen.closePanel();
     let remaining = AUTO_NEXT;
     const box = $('#player-next');
     box.hidden = false;
@@ -425,49 +459,20 @@ export async function play(id) {
     };
   }
 
-  const keys = ev => {
-    if (ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey || $('#modal').open) return;
-    if (ev.key === 'Escape' && frame.classList.contains('player-fullscreen-fallback')) {
-      toggleFullscreen();
-      return;
-    }
-    const target = ev.target;
-    if (target.closest?.('input,textarea,select,button,summary,a,[contenteditable]')) return;
-    const onVideo = target === video,
-      key = ev.key.toLowerCase();
-    // The video's own controls already handle these keys while it has focus.
-    if ((key === ' ' || key === 'k') && !(onVideo && key === ' ')) {
-      ev.preventDefault();
-      if (video.paused) video.play().catch(() => {});
-      else video.pause();
-    } else if ((key === 'arrowleft' || key === 'arrowright') && !onVideo) {
-      ev.preventDefault();
-      video.currentTime = Math.max(0, video.currentTime + (key === 'arrowleft' ? -10 : 10));
-    } else if (key === 'f') {
-      ev.preventDefault();
-      toggleFullscreen();
-    } else if (key === 'm') video.muted = !video.muted;
-    else if (key === 'n' && next) location.hash = '#play/' + next.id;
-  };
   const hidden = () => {
     if (document.visibilityState === 'hidden') save({}, true);
   };
-  document.addEventListener('keydown', keys);
-  document.addEventListener('visibilitychange', hidden);
-  window.addEventListener('pagehide', hidden);
-  state.leave = () => {
+  on(document, 'visibilitychange', hidden);
+  on(window, 'pagehide', () => save({}, true));
+  return () => {
     save({}, true);
     left = true;
     loads++;
     clearInterval(countdown);
-    document.removeEventListener('keydown', keys);
-    document.removeEventListener('visibilitychange', hidden);
-    window.removeEventListener('pagehide', hidden);
-    document.removeEventListener('fullscreenchange', updateFullscreen);
-    if (document.fullscreenElement === frame) document.exitFullscreen().catch(() => {});
+    events.abort();
     stopDanmaku();
-    // Stop buffering, and let the server stop converting.
     teardown();
+    video.replaceChildren();
   };
 }
 

@@ -65,11 +65,13 @@ export function endSession(id) {
 
 let loader;
 /** hls.js (vendored, loaded only when needed) where Media Source Extensions exist; Safari's native HLS otherwise. */
-export async function attachHls(video, url, start, onFatal) {
-  if (!MSE && nativeHls()) return attachNative(video, url, start);
+export async function attachHls(video, url, start, onFatal, signal) {
+  if (!MSE && nativeHls()) return attachNative(video, url, start, signal);
   const Hls = (await (loader ??= import('/vendor/hls.light.esm.js'))).default;
+  // A later track or episode may now own this same media element.
+  if (signal.aborted) return;
   if (!Hls.isSupported()) {
-    if (nativeHls()) return attachNative(video, url, start);
+    if (nativeHls()) return attachNative(video, url, start, signal);
     throw new Error('这个浏览器不支持 HLS 播放，请使用外部播放器');
   }
   // Segments are produced on demand, so the first byte of a segment can take a while on slow machines.
@@ -95,15 +97,11 @@ export async function attachHls(video, url, start, onFatal) {
     } catch {}
     onFatal(message);
   });
+  signal.addEventListener('abort', () => hls.destroy(), { once: true });
   hls.loadSource(url);
   hls.attachMedia(video);
-  return {
-    destroy() {
-      hls.destroy();
-    }
-  };
 }
-function attachNative(video, url, start) {
+function attachNative(video, url, start, signal) {
   video.src = url;
   if (start > 0)
     video.addEventListener(
@@ -111,9 +109,8 @@ function attachNative(video, url, start) {
       () => {
         video.currentTime = start;
       },
-      { once: true }
+      { once: true, signal }
     );
-  return { destroy() {} };
 }
 
 const CODECS = {
