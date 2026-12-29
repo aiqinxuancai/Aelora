@@ -55,7 +55,7 @@
 | `AELORA_IMAGE` | Compose 使用的 GHCR 镜像，默认 `ghcr.io/aiqinxuancai/aelora:latest` |
 | `AELORA_WITH_FFMPEG` | 源码构建 Compose 覆盖配置是否安装 ffmpeg，默认 `false` |
 | `ASPNETCORE_URLS` | 指定 Web 监听地址时优先于桌面开关。桌面版默认 `http://localhost:8080`，非桌面版默认 `http://0.0.0.0:8080`。端口被占用时依次顺延 |
-| `AELORA_UPDATE_CHECK` | `false` 关闭定时检查新版本（设置页仍可手动检查） |
+| `AELORA_UPDATE_CHECK` | 默认在服务启动后立即检查新版本，随后每 12 小时检查一次。`false` 关闭这两项自动检查，仍可手动检查 |
 | `AELORA_UPDATE_URL` | 检查新版本使用的 GitHub Release 接口地址，默认本项目的 `releases/latest`，一般无需修改 |
 
 ## Windows / macOS 发行包

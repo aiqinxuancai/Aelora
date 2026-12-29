@@ -17,8 +17,13 @@ from integration_library import check_categories, check_library, check_play_link
 
 
 def check_env_password():
-    _, _, api, cleanup, _ = start_app(False, password=PASSWORD)
+    before = len(harness.UPDATE_CHECKS)
+    _, _, api, cleanup, _ = start_app(False, password=PASSWORD, auto_updates=False)
     try:
+        status = api('/update')
+        assert not status['checking'] and not status['checkedAt'] and len(harness.UPDATE_CHECKS) == before, status
+        assert api('/update/check', 'POST')['latest']['version'] == 'v1.0.0'
+        assert len(harness.UPDATE_CHECKS) == before + 1
         api('/auth/password', 'POST', {'currentPassword': PASSWORD, 'newPassword': PASSWORD + '-2'}, expected=400)
         api('/auth/password/clear', 'POST', {'currentPassword': PASSWORD}, expected=400)
         api('/auth/logout', 'POST')
@@ -41,6 +46,16 @@ def main():
             cleanup()
         return
     try:
+        # Startup fetches once without a browser, and a simultaneous manual check reuses that response.
+        for _ in range(50):
+            initial = api('/update')
+            if not initial['checking']:
+                break
+            time.sleep(.1)
+        assert not initial['checking'] and initial['checkedAt'] and initial['latest']['version'] == 'v1.0.0', initial
+        assert api('/update/check', 'POST')['checkedAt'] == initial['checkedAt']
+        assert len(harness.UPDATE_CHECKS) == 1, harness.UPDATE_CHECKS
+        print('PASS automatic startup update check and reuse of the recent result')
         # Exercise setting a password from the default passwordless state.
         api('/auth/password', 'POST', {'newPassword': 'too-short'}, expected=400)
         api('/auth/password', 'POST', {'newPassword': PASSWORD})

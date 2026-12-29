@@ -1,4 +1,4 @@
-import { $, esc, api, toast, run, modal, bytes, html, raw, switchField } from './core.js';
+import { $, esc, api, toast, run, modal, bytes, time, html, raw, switchField } from './core.js';
 
 // Version and update status shown in the sidebar, in Settings and in the update dialog.
 let current = null;
@@ -10,22 +10,32 @@ export function updateSummary(u) {
   if (!u) return { text: '', tone: '' };
   const d = u.download || {},
     latest = u.latest?.version;
-  if (d.state === 'installing') return { text: '正在安装更新…', tone: 'update' };
-  if (d.state === 'ready') return { text: '新版本 ' + latest + ' 已就绪', tone: 'update' };
-  if (d.state === 'downloading') return { text: '正在下载更新 ' + percent(d) + '%', tone: 'update' };
-  if (u.hasUpdate) return { text: '发现新版本 ' + latest, tone: 'update' };
-  if (d.state === 'failed') return { text: '更新失败', tone: 'warning' };
-  if (u.error && !u.latest) return { text: '检查更新失败', tone: 'warning' };
-  if (u.latest) return { text: u.development ? '最新发行版 ' + latest : '已是最新版本', tone: '' };
-  return { text: '尚未检查更新', tone: '' };
+  if (d.state === 'installing') return { text: '正在安装更新…', short: '安装中', tone: 'update' };
+  if (d.state === 'ready') return { text: '新版本 ' + latest + ' 已就绪', short: '更新就绪', tone: 'update' };
+  if (d.state === 'downloading') {
+    const progress = d.total ? ' ' + percent(d) + '%' : '';
+    return { text: '正在下载更新' + progress, short: progress ? '下载' + progress : '下载中', tone: 'update' };
+  }
+  if (u.checking) return { text: '正在检查更新…', short: '检查中', tone: '' };
+  if (d.state === 'failed') return { text: '更新失败', short: '更新失败', tone: 'warning' };
+  if (u.hasUpdate) return { text: '发现新版本 ' + latest, short: '有更新', tone: 'update' };
+  if (u.error) return { text: '检查更新失败', short: '检查失败', tone: 'warning' };
+  if (u.latest)
+    return u.development
+      ? { text: '最新发行版 ' + latest, short: '最新 ' + latest, tone: 'latest' }
+      : { text: '已是最新版本', short: '已是最新', tone: 'latest' };
+  return { text: '尚未检查更新', short: '未检查', tone: '' };
 }
 
 function renderSidebar(u) {
   const box = $('#version-info');
   if (!box) return;
   const s = updateSummary(u);
-  box.innerHTML = html`<span class="version-current">${u.current}</span><span class="version-status ${s.tone}">${s.text}</span>`;
-  box.title = u.download?.state === 'failed' ? u.download.message : u.error || '版本与更新';
+  const label = `版本与更新，${u.current}，${s.text}`;
+  box.innerHTML = html`<span class="version-current">${u.current}</span> <span class="version-dot ${s.tone}" aria-hidden="true"></span><span class="version-status ${s.tone}">${s.short}</span>`;
+  box.setAttribute('aria-label', label);
+  const detail = u.download?.state === 'failed' ? u.download.message : u.error;
+  box.title = [label, u.checkedAt && '上次检查 ' + time(u.checkedAt), detail].filter(Boolean).join('\n');
 }
 
 function actionButtons(u, inDialog) {
@@ -42,7 +52,11 @@ function actionButtons(u, inDialog) {
   if (!inDialog && (u.hasUpdate || u.latest || u.error))
     out.push('<button type="button" class="compact" data-update="details">详情</button>');
   if (d.state !== 'downloading' && d.state !== 'installing')
-    out.push('<button type="button" class="compact" data-update="check">检查更新</button>');
+    out.push(
+      u.checking
+        ? '<button type="button" class="compact" disabled>检查中…</button>'
+        : '<button type="button" class="compact" data-update="check">检查更新</button>'
+    );
   return out.join('');
 }
 
@@ -92,15 +106,34 @@ function dialogBody(u) {
   return html`<div class="update-panel"><dl class="update-versions"><div><dt>当前版本</dt><dd>${u.current}</dd></div><div><dt>最新发行版</dt><dd>${raw(u.latest ? esc(u.latest.version) + (published ? html` <small>${published}</small>` : '') : '—')}</dd></div></dl><p class="update-summary ${s.tone}">${s.text}</p>${raw(status)}${raw(guide)}${raw(notes)}<div class="update-actions">${raw(actionButtons(u, true))}${raw(link)}</div></div>`;
 }
 
-let dialogTimer = null;
 function renderDialog(u) {
   if (installing) return; // waitForRestart owns the dialog until the new version answers
   const body = $('#modal-body .update-panel')?.parentElement;
   if (!body || !$('#modal').open) return;
   body.innerHTML = dialogBody(u);
-  clearTimeout(dialogTimer);
-  if (u.download?.state === 'downloading')
-    dialogTimer = setTimeout(() => run(async () => render(await api('/update'))), 1000);
+}
+
+// All views share the cached server status. Only the server initiates automatic release checks.
+let statusTimer;
+function scheduleStatus() {
+  clearTimeout(statusTimer);
+  if (!current || installing || document.hidden) return;
+  const busy = current.checking || current.download?.state === 'downloading';
+  statusTimer = setTimeout(refreshStatus, busy ? 1000 : 60000);
+}
+
+async function refreshStatus() {
+  clearTimeout(statusTimer);
+  const previous = current;
+  if (!previous || installing || document.hidden) return;
+  try {
+    const status = await api('/update');
+    if (previous !== current || installing) return;
+    if (status.checking && previous.checking) scheduleStatus();
+    else render(status);
+  } catch {
+    scheduleStatus();
+  }
 }
 
 export function render(u) {
@@ -109,12 +142,12 @@ export function render(u) {
   renderSidebar(u);
   renderSettings(u);
   renderDialog(u);
+  scheduleStatus();
 }
 
 export function showUpdate() {
   if (!current) return;
   modal('版本与更新', dialogBody(current));
-  renderDialog(current);
 }
 
 async function waitForRestart(previous) {
@@ -144,6 +177,7 @@ async function waitForRestart(previous) {
     '<p class="callout error">更新耗时较长。如程序没有自动启动，请手动打开；安装记录在数据目录的 update/update.log。</p>'
   );
   installing = false;
+  scheduleStatus();
 }
 
 async function act(action, button) {
@@ -156,7 +190,7 @@ async function act(action, button) {
   if (action === 'check') {
     const u = await api('/update/check', 'POST');
     render(u);
-    toast(updateSummary(u).text || '检查完成', Boolean(u.error && !u.latest));
+    toast(updateSummary(u).text || '检查完成', Boolean(u.error));
     return;
   }
   if (action === 'download') {
@@ -173,6 +207,7 @@ async function act(action, button) {
       render(await api('/update/install', 'POST'));
     } catch (error) {
       installing = false;
+      scheduleStatus();
       throw error;
     }
     await waitForRestart(previous);
@@ -189,3 +224,8 @@ document.addEventListener('click', e => {
   if (e.target.closest('#version-info')) showUpdate();
 });
 window.addEventListener('aelora-config', e => render(e.detail?.update));
+window.addEventListener('auth-expired', () => {
+  current = null;
+  clearTimeout(statusTimer);
+});
+document.addEventListener('visibilitychange', refreshStatus);

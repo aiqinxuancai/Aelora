@@ -94,6 +94,10 @@ module.exports=async(page,info,browser)=>{
   assert.deepEqual(await page.evaluate(()=>{const c=[...document.querySelector('#player').textTracks].find(t=>t.mode==='showing').cues[0];return [c.text,c.line];}),['简体字幕\n第二行',0]);
   await page.locator('#player-subtitle').selectOption('t1');
   assert.equal(await page.evaluate(()=>localStorage.getItem('aelora.subtitle')),JSON.stringify({language:'zh-Hant',label:'繁體中文'}));
+  assert.deepEqual(await page.evaluate(()=>{
+    const frame=document.querySelector('.player-frame'), video=document.querySelector('#player');
+    return [getComputedStyle(frame).backgroundColor,getComputedStyle(frame).borderTopLeftRadius,getComputedStyle(video).borderTopLeftRadius];
+  }),['rgba(0, 0, 0, 0)','16px','16px']);
   fs.mkdirSync(path.join(root,'artifacts/screenshots'),{recursive:true});
   await page.screenshot({path:path.join(root,'artifacts/screenshots/library-player.png')});
 

@@ -7,7 +7,6 @@ import { settings } from './settings.js';
 import { library } from './library.js';
 import { play } from './player.js';
 import { bindBackdropClose } from './dialog-events.js';
-import { render as renderUpdate } from './update.js';
 const names = {
   downloads: '下载任务',
   subscriptions: '我的订阅',
@@ -191,13 +190,6 @@ setInterval(async () => {
     polling = false;
   }
 }, 4000);
-// Keeps the sidebar version line current; the status is cached on the server, which checks GitHub on its own schedule.
-setInterval(async () => {
-  if (!authenticated || document.hidden) return;
-  try {
-    renderUpdate(await api('/update'));
-  } catch {}
-}, 60000);
 run(async () => {
   const auth = await api('/auth');
   if (auth.authenticated) await enter();

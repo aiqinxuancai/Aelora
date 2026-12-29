@@ -26,9 +26,8 @@ public sealed partial class UpdateService(StateStore store, HttpGateway http, De
     public const string ChecksumsAsset = "SHA256SUMS.txt";
     public const string MacAppName = "Aelora.app";
     private const long MaxPackageBytes = 1024L * 1024 * 1024;
-    private static readonly TimeSpan FirstCheckDelay = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(12);
-    private static readonly TimeSpan ManualCheckSpacing = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan CheckSpacing = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds(60);
 
     public sealed record ReleaseAsset(string Name, string Url, long Size, string? Sha256);
@@ -36,7 +35,7 @@ public sealed partial class UpdateService(StateStore store, HttpGateway http, De
     /// <summary>State is idle, downloading, ready, installing or failed.</summary>
     public sealed record DownloadState(string State, string Message, long Received = 0, long? Total = null);
     /// <summary>What the version panel shows. Instance changes on every start, so a page can tell that an update restarted the server.</summary>
-    public sealed record UpdateStatus(string Current, bool Development, string Instance, string Mode, DateTimeOffset? CheckedAt, string? Error,
+    public sealed record UpdateStatus(string Current, bool Development, string Instance, string Mode, bool Checking, DateTimeOffset? CheckedAt, string? Error,
         LatestRelease? Latest, bool HasUpdate, bool CanInstall, string? InstallBlocker, PackageInfo? Package, bool AutoDownload, DownloadState Download,
         string ReleasesUrl, DockerUpdate? Docker);
     public sealed record LatestRelease(string Version, string Page, DateTimeOffset? Published, string Notes);
@@ -46,9 +45,11 @@ public sealed partial class UpdateService(StateStore store, HttpGateway http, De
 
     private readonly object gate = new();
     private readonly SemaphoreSlim checking = new(1, 1);
-    private volatile ReleaseInfo? latest;
-    private volatile string? checkError;
-    private DateTimeOffset? checkedAt;
+    private sealed record CheckResult(ReleaseInfo? Latest = null, DateTimeOffset? CheckedAt = null, string? Error = null)
+    {
+        public bool HasUpdate => Latest is { } release && !AppVersion.Current.IsDevelopment && AppVersion.Current.IsOlderThan(release.Version);
+    }
+    private volatile CheckResult result = new();
     private volatile DownloadState download = new("idle", "");
     private StagedUpdate? staged;
 
@@ -70,11 +71,10 @@ public sealed partial class UpdateService(StateStore store, HttpGateway http, De
         || string.Equals(config["DOTNET_RUNNING_IN_CONTAINER"], "true", StringComparison.OrdinalIgnoreCase)
         || string.Equals(config["DOTNET_RUNNING_IN_CONTAINERS"], "true", StringComparison.OrdinalIgnoreCase);
 
-    public bool HasUpdate => latest is { } release && !AppVersion.Current.IsDevelopment && AppVersion.Current.IsOlderThan(release.Version);
-
     public UpdateStatus Status()
     {
-        var release = latest;
+        var check = result;
+        var release = check.Latest;
         var current = AppVersion.Current;
         var blocker = InstallBlocker();
         var package = release is null ? null : PickPackage(release);
@@ -84,10 +84,11 @@ public sealed partial class UpdateService(StateStore store, HttpGateway http, De
             current.IsDevelopment,
             InstanceId,
             Mode,
-            checkedAt,
-            checkError,
+            checking.CurrentCount == 0 || (check.CheckedAt is null && AutomaticChecks),
+            check.CheckedAt,
+            check.Error,
             release is null ? null : new("v" + release.Version.Text, release.Page, release.Published, release.Notes),
-            HasUpdate,
+            check.HasUpdate,
             blocker is null,
             blocker,
             package is null ? null : new(package.Name, package.Size),
@@ -164,34 +165,40 @@ public sealed partial class UpdateService(StateStore store, HttpGateway http, De
 
     private static string? ParseSha256(string value) => Sha256().Match(value) is { Success: true } match ? match.Value.ToUpperInvariant() : null;
 
-    public async Task<UpdateStatus> Check(bool manual, CancellationToken ct)
+    public async Task<UpdateStatus> Check(CancellationToken ct)
     {
-        if (manual && checkedAt is { } last && DateTimeOffset.UtcNow - last < ManualCheckSpacing) return Status();
         await checking.WaitAsync(ct);
+        try
+        {
+            // A manual check during startup can reuse the result of the check it just waited for.
+            if (result.CheckedAt is not { } last || DateTimeOffset.UtcNow - last >= CheckSpacing)
+                await CheckLatest(ct);
+        }
+        finally { checking.Release(); }
+        return Status();
+    }
+
+    private async Task CheckLatest(CancellationToken ct)
+    {
         try
         {
             using var client = http.Create(useProxy: false, timeoutSeconds: 20);
             client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
             var json = await client.GetStringAsync(ReleaseApi, ct);
-            latest = ParseRelease(json) ?? throw new InvalidDataException("无法识别最新版本信息");
-            checkError = null;
+            var latest = ParseRelease(json) ?? throw new InvalidDataException("无法识别最新版本信息");
+            result = new(latest, DateTimeOffset.UtcNow);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            checkError = "检查更新失败：" + Describe(ex);
-            logger.LogInformation("{Error}", checkError);
+            result = new(result.Latest, DateTimeOffset.UtcNow, "检查更新失败：" + Describe(ex));
+            logger.LogInformation("{Error}", result.Error);
+            return;
         }
-        finally
-        {
-            checkedAt = DateTimeOffset.UtcNow;
-            checking.Release();
-        }
-        if (HasUpdate && store.Query(s => s.Settings.AutoDownloadUpdates) && InstallBlocker() is null && download.State is "idle" or "failed")
+        if (result.HasUpdate && store.Query(s => s.Settings.AutoDownloadUpdates) && InstallBlocker() is null && download.State is "idle" or "failed")
         {
             try { StartDownload(); }
             catch (ArgumentException) { }
         }
-        return Status();
     }
 
     public UpdateStatus StartDownload()
@@ -199,7 +206,7 @@ public sealed partial class UpdateService(StateStore store, HttpGateway http, De
         lock (gate)
         {
             if (InstallBlocker() is { } reason) throw new ArgumentException(reason);
-            if (!HasUpdate || latest is not { } release) throw new ArgumentException("已是最新版本");
+            if (result is not { HasUpdate: true, Latest: { } release }) throw new ArgumentException("已是最新版本");
             if (download.State is "downloading" or "installing" || download.State == "ready" && staged?.Tag == release.Tag) return Status();
             var package = PickPackage(release) ?? throw new ArgumentException("新版本没有适合当前系统的安装包，请手动下载");
             download = new("downloading", "准备下载…");
@@ -395,12 +402,15 @@ public sealed partial class UpdateService(StateStore store, HttpGateway http, De
     {
         try
         {
+            // Only a host that successfully bound its port should contact the release service.
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var registration = lifetime.ApplicationStarted.Register(() => started.TrySetResult());
+            await started.Task.WaitAsync(stoppingToken);
             ReportPreviousInstall();
-            await Task.Delay(FirstCheckDelay, stoppingToken);
             Cleanup();
             if (!AutomaticChecks) return;
             using var timer = new PeriodicTimer(CheckInterval);
-            do await Check(manual: false, stoppingToken);
+            do await Check(stoppingToken);
             while (await timer.WaitForNextTickAsync(stoppingToken));
         }
         catch (OperationCanceledException) { }

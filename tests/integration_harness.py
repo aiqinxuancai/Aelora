@@ -41,6 +41,8 @@ FEED_VERSION = 1
 
 NOTIFICATIONS = []
 
+UPDATE_CHECKS = []
+
 
 PUSH_CODES = {'pushdeer': 0, 'bark': 200}
 
@@ -191,6 +193,7 @@ class Fixtures(BaseHTTPRequestHandler):
         if self.path.startswith('/file'):
             return self.reply(PAYLOAD, 'application/octet-stream')
         if self.path == '/github/releases/latest':
+            UPDATE_CHECKS.append(time.monotonic())
             return self.reply(release_fixture(base))
         if self.path == '/':
             MIKAN_CHECKS.append(time.time())  # Only the site check requests the home page in these tests.
@@ -455,7 +458,7 @@ def free_port():
         return sock.getsockname()[1]
 
 
-def start_app(real=False, password=None):
+def start_app(real=False, password=None, *, auto_updates=True):
     server = ThreadingHTTPServer(('127.0.0.1', 0), Fixtures)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     fixture = f'http://127.0.0.1:{server.server_port}'
@@ -470,7 +473,7 @@ def start_app(real=False, password=None):
     base = f'http://127.0.0.1:{port}'
     env = {**os.environ, 'AELORA_DESKTOP': 'false', 'AELORA_DATA_DIR': str(data), 'AELORA_DOWNLOAD_DIR': str(data / 'downloads'), 'AELORA_LOCAL_ENABLED': str(real).lower(), 'ASPNETCORE_URLS': base, 'ASPNETCORE_ENVIRONMENT': 'Production',
            # Release checks reach the fixture instead of GitHub.
-           'AELORA_UPDATE_URL': fixture + '/github/releases/latest'}
+           'AELORA_UPDATE_CHECK': str(auto_updates).lower(), 'AELORA_UPDATE_URL': fixture + '/github/releases/latest'}
     if password is None:
         env.pop('AELORA_PASSWORD', None)
     else:

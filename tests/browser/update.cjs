@@ -17,8 +17,42 @@ module.exports=async page=>{
   const render=()=>page.evaluate(async s=>(await import('/js/update.js')).render(s),status);
   const text=locator=>locator.innerText().then(value=>value.replace(/\s+/g,' ').trim());
   try{
+    const info=page.locator('#version-info');
+    const chipStatus=info.locator('.version-status');
+    status={...base,checking:true,checkedAt:null,latest:null,hasUpdate:false};
     await render();
-    assert.equal(await text(page.locator('#version-info')),'v1.2.0 发现新版本 v1.3.0');
+    assert.equal(await text(chipStatus),'检查中');
+    assert.equal(await page.locator('#settings-version [data-update=check]').count(),0);
+    status=base;
+    await chipStatus.filter({hasText:'有更新'}).waitFor({timeout:4000});
+    assert.equal(await text(info.locator('.version-current')),'v1.2.0');
+    assert((await info.getAttribute('title')).includes('上次检查'));
+    assert((await info.getAttribute('aria-label')).includes('发现新版本 v1.3.0'));
+    assert.deepEqual(calls,[],'Reading the startup result must not trigger another release check');
+    const viewport=page.viewportSize();
+    for(const [width,height] of [[1440,900],[1024,768],[931,681],[880,720],[1440,650],[390,844]]){
+      await page.setViewportSize({width,height});
+      if(width<=760){
+        assert(await info.isHidden());
+        continue;
+      }
+      const {box,catGap,overflow}=await info.evaluate(el=>{
+        const cat=el.parentElement.querySelector('img').getBoundingClientRect();
+        const rect=el.getBoundingClientRect();
+        const rail=el.closest('.sidebar');
+        return {box:rect.toJSON(),catGap:cat.height?rect.top-cat.bottom:null,overflow:rail.scrollWidth>rail.clientWidth};
+      });
+      assert(box.height<=32&&box.bottom<=height&&!overflow,JSON.stringify({width,height,box,overflow}));
+      if(width>930&&height>680)assert(catGap>=18,JSON.stringify({width,height,catGap}));
+    }
+    await page.setViewportSize(viewport);
+    status={...base,current:'v1.0.0-long-prerelease-version.25',hasUpdate:false,latest:null,error:'连接超时'};
+    await render();
+    assert.equal(await text(chipStatus),'检查失败');
+    assert(await chipStatus.evaluate(el=>el.scrollWidth<=el.clientWidth));
+    assert((await info.getAttribute('aria-label')).includes(status.current));
+    status=base;
+    await render();
     assert.equal(await page.locator('#logout').count(),0);
     assert.equal(await page.locator('#theme').count(),0);
     assert(await page.locator('#settings-version [name=autoDownloadUpdates]').isChecked());
@@ -44,7 +78,7 @@ module.exports=async page=>{
     status={...base,hasUpdate:false,latest:{...latest,version:'v1.2.0'}};
     await page.locator('#settings-version [data-update=check]').click();
     await page.locator('#settings-version').filter({hasText:'已是最新版本'}).waitFor();
-    assert.equal(await text(page.locator('#version-info')),'v1.2.0 已是最新版本');
+    assert.equal(await text(chipStatus),'已是最新');
 
     // Download shows progress; the dialog polls until the package is ready, then installs and reloads on the new instance.
     status=base;await render();
@@ -53,7 +87,8 @@ module.exports=async page=>{
     status={...status,download:{state:'ready',message:'v1.3.0 已下载，重启后完成更新',received:0,total:null}};
     await page.locator('#modal [data-update=install]').waitFor();
     assert.equal(await page.locator('#modal .callout').count(),0);
-    assert.equal(await text(page.locator('#version-info')),'v1.2.0 新版本 v1.3.0 已就绪');
+    assert.equal(await text(chipStatus),'更新就绪');
+    assert((await info.getAttribute('title')).includes('新版本 v1.3.0 已就绪'));
     page.once('dialog',dialog=>dialog.accept());
     const reloaded=page.waitForEvent('load');
     await page.locator('#modal [data-update=install]').click();

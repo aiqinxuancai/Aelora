@@ -10,7 +10,7 @@
 .player-frame {
   position: relative;
   border-radius: var(--radius);
-  background: #000;
+  background: transparent;
   overflow: hidden;
   box-shadow: var(--shadow);
   aspect-ratio: 16/9;
@@ -19,6 +19,7 @@
   display: block;
   width: 100%;
   height: 100%;
+  border-radius: inherit;
   object-fit: contain;
   background: #000;
 }
